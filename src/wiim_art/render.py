@@ -107,23 +107,58 @@ def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, base_step: int
     return ([start_x] * hold_count) + steps + ([min_x] * hold_count)
 
 
+def _split_title(title: str, font: ImageFont.ImageFont, max_w: int = WIDTH - 4) -> list[str]:
+    words = title.strip().split()
+    if not words:
+        return [""]
+    if font.getlength(title) <= max_w:
+        return [title]
+    # Try 2 lines
+    best_2line: list[str] | None = None
+    min_imbalance = 999.0
+    for i in range(1, len(words)):
+        l1 = " ".join(words[:i])
+        l2 = " ".join(words[i:])
+        w1 = font.getlength(l1)
+        w2 = font.getlength(l2)
+        if w1 <= max_w and w2 <= max_w:
+            imbalance = abs(w1 - w2)
+            if imbalance < min_imbalance:
+                min_imbalance = imbalance
+                best_2line = [l1, l2]
+    if best_2line:
+        return best_2line
+    # If 2 lines can't fit statically, return single line to scroll
+    return [title]
+
+
 def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
     title = str(track.title or "").strip()
     artist = str(track.artist or "").strip()
     album = str(track.album or "").strip()
 
-    title_font = _font(14)
-    sub_font = _font(9)
+    title_font = _font(10)
+    sub_font = _font(8)
 
-    title_w = int(title_font.getlength(title)) if title else 0
-    title_offsets = _generate_scroll_offsets(title_w, WIDTH - 4, base_step=3)
+    title_lines = _split_title(title, title_font, max_w=WIDTH - 4)
+    # If title didn't wrap into static lines, it will scroll
+    if len(title_lines) == 1 and title_font.getlength(title_lines[0]) > WIDTH - 4:
+        title_offsets = _generate_scroll_offsets(int(title_font.getlength(title)), WIDTH - 4, base_step=3)
+        scrolling_title = True
+    else:
+        title_offsets = [2]
+        scrolling_title = False
 
     if not track.is_playing:
         sub_text = "PAUSED"
         sub_color = ACCENT
     else:
-        parts = [p for p in (artist, album) if p]
-        sub_text = " · ".join(parts) if parts else ""
+        # Prefer artist + album if fits, else artist alone
+        combined = f"{artist} · {album}" if (artist and album) else (artist or album)
+        if combined and sub_font.getlength(combined) <= WIDTH - 4:
+            sub_text = combined
+        else:
+            sub_text = artist or album
         sub_color = MUTED
 
     sub_w = int(sub_font.getlength(sub_text)) if sub_text else 0
@@ -139,17 +174,27 @@ def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
     for t_x, s_x in zip(title_offsets, sub_offsets):
         frame = Image.new("RGB", (WIDTH, HEIGHT), BG)
         draw = ImageDraw.Draw(frame)
-        if title:
-            draw.text((t_x, 2), title, fill=TEXT, font=title_font)
-        if sub_text:
-            draw.text((s_x, 19), sub_text, fill=sub_color, font=sub_font)
+
+        if len(title_lines) == 2:
+            # 2 title lines at y=0, y=10; subtitle at y=21
+            draw.text((2, 0), title_lines[0], fill=TEXT, font=title_font)
+            draw.text((2, 10), title_lines[1], fill=TEXT, font=title_font)
+            if sub_text:
+                draw.text((s_x, 21), sub_text, fill=sub_color, font=sub_font)
+        else:
+            # 1 title line (static or scrolling) at y=4; subtitle at y=18
+            x = t_x if scrolling_title else 2
+            if title:
+                draw.text((x, 4), title, fill=TEXT, font=title_font)
+            if sub_text:
+                draw.text((s_x, 18), sub_text, fill=sub_color, font=sub_font)
+
         frames.append(frame)
 
     if total_frames <= 1:
-        # Static text card - single frame held for target duration
+        # Static text card - held for full duration with 0 scrolling
         durations = [TARGET_TEXT_DURATION_MS]
     else:
-        # Dynamic duration per frame to hit ~TARGET_TEXT_DURATION_MS total
         frame_dur = max(MIN_FRAME_DURATION_MS, min(MAX_FRAME_DURATION_MS, TARGET_TEXT_DURATION_MS // total_frames))
         durations = [frame_dur] * total_frames
 

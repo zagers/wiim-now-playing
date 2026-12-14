@@ -117,3 +117,22 @@ def test_render_webp_is_lossless_without_near_bg_artifacts():
     pure_bg_count = sum(cnt for cnt, col in colors if col == (8, 16, 24))
     # In a 64x32 frame (2048 pixels) with text, at least 60% of pixels must be pure background
     assert pure_bg_count > 1200
+
+
+def test_render_multi_line_title_stays_static_when_wrapped():
+    track = Track(
+        title="Looking Back",
+        artist="Lord Huron",
+        album="Another Glory",
+        art_url=None,
+        source="Network",
+        is_playing=True,
+        is_live=True,
+        position=0,
+        duration=0,
+        track_id=None,
+    )
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    # Art frame + 1 static wrapped text frame (no scrolling needed!)
+    assert im.n_frames == 2
