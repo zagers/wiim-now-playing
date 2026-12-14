@@ -16,9 +16,9 @@ def test_push_encodes_base64_and_installation(monkeypatch):
         return FakeResponse()
 
     monkeypatch.setattr("requests.post", fake_post)
-    TidbytClient("tok", "dev", "wiimart").push_png(b"\x89PNG\r\n")
+    TidbytClient("tok", "dev", "wiimart").push_image(b"RIFF....WEBP")
     assert sent["url"].endswith("/v0/devices/dev/push")
-    assert base64.b64decode(sent["json"]["image"]) == b"\x89PNG\r\n"
+    assert base64.b64decode(sent["json"]["image"]) == b"RIFF....WEBP"
     assert sent["json"]["installationID"] == "wiimart"
     assert sent["json"]["background"] is True
     assert sent["headers"]["Authorization"] == "Bearer tok"

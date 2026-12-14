@@ -38,10 +38,13 @@ class TidbytClient:
         if response.status_code != 200:
             raise TidbytError(f"TidByt push failed: HTTP {response.status_code}")
 
-    def push_png(self, png: bytes, background: bool = True) -> None:
+    def push_image(self, image_data: bytes, background: bool = True) -> None:
         payload = {
-            "image": base64.b64encode(png).decode("ascii"),
+            "image": base64.b64encode(image_data).decode("ascii"),
             "installationID": self.installation_id,
             "background": background,
         }
         self._post(payload)
+
+    def push_png(self, png: bytes, background: bool = True) -> None:
+        self.push_image(png, background=background)

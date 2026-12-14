@@ -173,7 +173,7 @@ def test_progress_plateau_does_not_refetch_cover(monkeypatch):
     assert len(calls) == 1
 
 
-def test_refreshes_progress_bar_periodically(monkeypatch):
+def test_track_position_change_does_not_repush(monkeypatch):
     monkeypatch.setattr("wiim_art.service.cover_for", lambda track, covers: b"cover")
     tid = FakeTidbyt()
     track = Track(
@@ -192,14 +192,14 @@ def test_refreshes_progress_bar_periodically(monkeypatch):
         FakeWiim(track),
         tid,
         CoverCache(),
-        renderer=lambda t, c: f"{t.position}".encode(),
+        renderer=lambda t, c: f"{t.title}".encode(),
     )
     assert b.tick(now=0) is True
-    assert b.tick(now=10) is False
+    assert len(tid.pushed) == 1
+    # Position updates over time, but track metadata is unchanged
     b._wiim.track = Track(**{**track.__dict__, "position": 40})
-    assert b.tick(now=29) is False
-    assert b.tick(now=31) is True
-    assert tid.pushed[-1] == b"40"
+    assert b.tick(now=35) is False
+    assert len(tid.pushed) == 1
 
 
 def test_cover_for_prefers_art_url_over_cached_lookup(monkeypatch):

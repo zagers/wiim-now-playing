@@ -16,7 +16,6 @@ DEBOUNCE_SECONDS = 1.5
 COVER_RETRY_SECONDS = 15.0
 COVER_RETRY_LIMIT = 4
 IDLE_GRACE_SECONDS = 30.0
-PROGRESS_REFRESH_SECONDS = 30.0
 BACKOFF_SECONDS = (5.0, 10.0, 30.0)
 
 
@@ -71,7 +70,6 @@ class Bridge:
         self._pending_since: float | None = None
         self._last_idle_minute: str | None = None
         self._idle_since: float | None = None
-        self._last_progress_at: float | None = None
         self._cover_key: tuple | None = None
         self._cover_tries = 0
         self._last_cover_try: float | None = None
@@ -151,17 +149,7 @@ class Bridge:
                 or now - self._last_cover_try >= COVER_RETRY_SECONDS
             )
         )
-        progress_due = (
-            not changed
-            and not pending
-            and track.is_playing
-            and track.duration > 0
-            and (
-                self._last_progress_at is None
-                or now - self._last_progress_at >= PROGRESS_REFRESH_SECONDS
-            )
-        )
-        if not changed and not pending and not cover_due and not progress_due:
+        if not changed and not pending and not cover_due:
             return False
 
         if changed or cover_due:
@@ -187,7 +175,6 @@ class Bridge:
             self._last_key = key
             self._pending_key = None
             self._idle_since = None
-            self._last_progress_at = now
             return False
         if not self._push(image, now):
             self._pending_key = key
@@ -197,7 +184,6 @@ class Bridge:
         self._pending_key = None
         self._last_image = image
         self._last_push_at = now
-        self._last_progress_at = now
         self._last_idle_minute = None
         self._idle_since = None
         return True
