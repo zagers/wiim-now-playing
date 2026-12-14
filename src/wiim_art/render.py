@@ -233,23 +233,24 @@ def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
 def render_idle(now: datetime) -> bytes:
     canvas = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(canvas)
-    draw.rectangle((0, HEIGHT - 2, WIDTH - 1, HEIGHT - 1), fill="#10242C")
-    time_text = now.strftime("%H:%M")
+    # 12-hour format without leading zero or AM/PM (e.g. "9:15" or "12:30")
+    time_text = now.strftime("%I:%M").lstrip("0") or "12:00"
     time_font = _font(18)
     width = int(time_font.getlength(time_text))
     draw.text(
-        ((WIDTH - width) // 2, 4),
+        ((WIDTH - width) // 2, 2),
         time_text,
         fill=TEXT,
         font=time_font,
     )
-    date_text = now.strftime("%a %d").upper()
-    date_font = _font(6)
-    width = int(date_font.getlength(date_text))
+    # Clearer date string at 8px (e.g. "SUN DEC 13") with brighter color
+    date_text = now.strftime("%a %b %d").upper()
+    date_font = _font(8)
+    d_width = int(date_font.getlength(date_text))
     draw.text(
-        ((WIDTH - width) // 2, 24),
+        ((WIDTH - d_width) // 2, 21),
         date_text,
-        fill=MUTED,
+        fill="#98AAB0",
         font=date_font,
     )
     return _png(canvas)

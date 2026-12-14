@@ -144,3 +144,16 @@ def test_text_card_duration_always_totals_target_ms():
     t = Track("One Big Holiday", "My Morning Jacket", "It Still Moves", None, "Network", True, True, 0, 0, None)
     frames, durs = _render_text_frames(t)
     assert abs(sum(durs) - TARGET_TEXT_DURATION_MS) < 500
+
+
+def test_render_idle_uses_12hr_time_without_bottom_bar():
+    from wiim_art.render import render_idle
+    # 9:05 PM = 21:05
+    dt = datetime(2026, 12, 13, 21, 5)
+    data = render_idle(dt)
+    im = Image.open(BytesIO(data))
+    assert im.size == (64, 32)
+    # Bottom 2 rows should be background color (no blue/teal bar)
+    colors = [im.getpixel((x, 31)) for x in range(64)]
+    # Background is (8, 16, 24)
+    assert all(c == (8, 16, 24) for c in colors)
