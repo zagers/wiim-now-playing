@@ -214,3 +214,15 @@ def test_font_renders_accented_character_correctly():
     # Row 1 or 2 will have accent pixels, but will NOT be a solid square box
     row_3 = [im.getpixel((x, 3)) > 100 for x in range(5)]
     assert not all(row_3), "Font rendered a replacement rectangle tofu box instead of real accented character"
+
+
+def test_subtitle_font_size_and_position():
+    track = Track("Dreams", "Fleetwood Mac", "Rumours", None, "Spotify", True, False, 0, 100, None)
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    im.seek(im.n_frames - 1)
+    frame = im.convert("RGB")
+    # Subtitle is at bottom (rows 20-30); check that text pixels extend below row 26 (proving size 10 font)
+    # Background is (8, 16, 24)
+    has_sub_pixels = any(frame.getpixel((x, y)) != (8, 16, 24) for x in range(64) for y in range(27, 31))
+    assert has_sub_pixels, "Subtitle text should utilize vertical space down to rows 27-30"

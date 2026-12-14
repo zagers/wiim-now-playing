@@ -150,7 +150,7 @@ def _render_text_frames(track, bg_color: tuple[int, int, int] = (8, 16, 24)) -> 
     album = str(track.album or "").strip()
 
     title_font = _font(10)
-    sub_font = _font(8)
+    sub_font = _font(10)
 
     title_lines = _split_title(title, title_font, max_w=WIDTH - 4)
     # If title didn't wrap into static lines, it will scroll
