@@ -8,6 +8,7 @@ dist/
 build/
 *.log
 preview.png
+preview.webp
 .DS_Store
 .superpowers/
 .worktrees/
