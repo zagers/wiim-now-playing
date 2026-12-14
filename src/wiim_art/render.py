@@ -10,9 +10,11 @@ BG = "#081018"
 TEXT = "#E8F0F2"
 MUTED = "#7B8C93"
 ACCENT = "#FFB347"
-COVER = 32
-TEXT_X = 34
-TEXT_W = WIDTH - TEXT_X - 1
+TEAL = "#2BD9C3"
+
+ART_DURATION_MS = 5000
+TEXT_FRAME_DURATION_MS = 200
+HOLD_FRAMES = 5
 
 
 def _font(size: int) -> ImageFont.ImageFont:
@@ -22,31 +24,39 @@ def _font(size: int) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def _fit(text: str, font: ImageFont.ImageFont, width: int) -> str:
-    clean = " ".join(str(text or "").split())
-    if not clean or font.getlength(clean) <= width:
-        return clean
-    suffix = ".."
-    while clean and font.getlength(clean + suffix) > width:
-        clean = clean[:-1]
-    return clean.rstrip() + suffix if clean else ""
-
-
 def _png(image: Image.Image) -> bytes:
     buf = BytesIO()
     image.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 
+def _webp_animated(frames: list[Image.Image], durations: list[int]) -> bytes:
+    if not frames:
+        return _png(Image.new("RGB", (WIDTH, HEIGHT), BG))
+    if len(frames) == 1:
+        buf = BytesIO()
+        frames[0].save(buf, format="WEBP")
+        return buf.getvalue()
+
+    buf = BytesIO()
+    frames[0].save(
+        buf,
+        format="WEBP",
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+    )
+    return buf.getvalue()
+
+
 def _placeholder_cover() -> Image.Image:
-    image = Image.new("RGB", (COVER, COVER), "#10242C")
+    image = Image.new("RGB", (WIDTH, HEIGHT), "#10242C")
     draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 0, COVER - 1, COVER - 1), outline="#1E3A45")
-    draw.rectangle((5, 5, 12, 12), fill="#FFB347")
-    draw.rectangle((5, 17, 12, 24), fill="#2BD9C3")
-    draw.rectangle((16, 9, 26, 11), fill="#7B8C93")
-    draw.rectangle((16, 15, 22, 17), fill="#7B8C93")
-    draw.rectangle((16, 21, 26, 23), fill="#7B8C93")
+    draw.rectangle((0, 0, WIDTH - 1, HEIGHT - 1), outline="#1E3A45")
+    # stylized vinyl / musical pattern
+    draw.ellipse((WIDTH // 2 - 12, HEIGHT // 2 - 12, WIDTH // 2 + 12, HEIGHT // 2 + 12), outline="#1E3A45", width=2)
+    draw.ellipse((WIDTH // 2 - 4, HEIGHT // 2 - 4, WIDTH // 2 + 4, HEIGHT // 2 + 4), fill=ACCENT)
     return image
 
 
@@ -54,82 +64,96 @@ def _cover_image(cover: bytes | None) -> Image.Image:
     if cover:
         try:
             image = Image.open(BytesIO(cover)).convert("RGB")
-            return ImageOps.fit(
-                image, (COVER, COVER), method=Image.Resampling.LANCZOS
-            )
+            return ImageOps.fit(image, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
         except (OSError, ValueError):
             pass
     return _placeholder_cover()
 
 
-def _draw_cover(canvas: Image.Image, cover: bytes | None, paused: bool) -> None:
-    image = _cover_image(cover)
-    if paused:
-        image = Image.blend(image, Image.new("RGB", image.size, BG), 0.5)
-    canvas.paste(image, (0, 0))
-    if paused:
-        draw = ImageDraw.Draw(canvas)
-        draw.rectangle((11, 9, 14, 22), fill=TEXT)
-        draw.rectangle((18, 9, 21, 22), fill=TEXT)
+def _render_art_card(track, cover: bytes | None) -> Image.Image:
+    card = _cover_image(cover)
+    if not track.is_playing:
+        card = Image.blend(card, Image.new("RGB", card.size, BG), 0.5)
+        draw = ImageDraw.Draw(card)
+        # centered pause glyph
+        draw.rectangle((26, 9, 29, 23), fill=TEXT)
+        draw.rectangle((34, 9, 37, 23), fill=TEXT)
+    else:
+        # 4px corner dot
+        dot_color = ACCENT if track.is_live else TEAL
+        draw = ImageDraw.Draw(card)
+        draw.ellipse((WIDTH - 6, 2, WIDTH - 3, 5), fill=dot_color)
+    return card
 
 
-def _draw_status(
-    canvas: Image.Image, track, y: int = 25, *, label: str | None = None
-) -> None:
-    draw = ImageDraw.Draw(canvas)
-    font = _font(6)
-    if label:
-        draw.text((TEXT_X, y), label, fill=ACCENT, font=font)
-        return
-    if track.is_live:
-        draw.ellipse((TEXT_X, y + 1, TEXT_X + 3, y + 4), fill=ACCENT)
-        draw.text((TEXT_X + 5, y), "LIVE", fill=ACCENT, font=font)
-        return
-    if track.duration > 0:
-        ratio = min(1.0, max(0.0, track.position / track.duration))
-        draw.rectangle((TEXT_X, y + 2, WIDTH - 1, y + 2), fill="#1E3A45")
-        filled = int((WIDTH - 1 - TEXT_X) * ratio)
-        if filled:
-            draw.rectangle((TEXT_X, y + 2, TEXT_X + filled, y + 2), fill=ACCENT)
+def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, step: int = 3) -> list[int]:
+    start_x = 2
+    if text_w <= max_w:
+        return [start_x]
+    min_x = start_x - (text_w - max_w)
+    positions = [start_x] * HOLD_FRAMES
+    x = start_x
+    while x > min_x:
+        x = max(min_x, x - step)
+        positions.append(x)
+    positions.extend([min_x] * HOLD_FRAMES)
+    return positions
 
 
-def render(
-    track, cover: bytes | None, now: datetime | None = None
-) -> bytes:
+def _render_text_frames(track) -> list[Image.Image]:
+    title = str(track.title or "").strip()
+    artist = str(track.artist or "").strip()
+    album = str(track.album or "").strip()
+
+    title_font = _font(14)
+    sub_font = _font(9)
+
+    title_w = int(title_font.getlength(title)) if title else 0
+    title_offsets = _generate_scroll_offsets(title_w, WIDTH - 4, step=3)
+
+    if not track.is_playing:
+        sub_text = "PAUSED"
+        sub_color = ACCENT
+    else:
+        parts = [p for p in (artist, album) if p]
+        sub_text = " · ".join(parts) if parts else ""
+        sub_color = MUTED
+
+    sub_w = int(sub_font.getlength(sub_text)) if sub_text else 0
+    sub_offsets = _generate_scroll_offsets(sub_w, WIDTH - 4, step=2)
+
+    total_frames = max(len(title_offsets), len(sub_offsets))
+    if total_frames > len(title_offsets):
+        title_offsets = title_offsets + [title_offsets[-1]] * (total_frames - len(title_offsets))
+    if total_frames > len(sub_offsets):
+        sub_offsets = sub_offsets + [sub_offsets[-1]] * (total_frames - len(sub_offsets))
+
+    frames: list[Image.Image] = []
+    for t_x, s_x in zip(title_offsets, sub_offsets):
+        frame = Image.new("RGB", (WIDTH, HEIGHT), BG)
+        draw = ImageDraw.Draw(frame)
+        if title:
+            draw.text((t_x, 2), title, fill=TEXT, font=title_font)
+        if sub_text:
+            draw.text((s_x, 19), sub_text, fill=sub_color, font=sub_font)
+        frames.append(frame)
+
+    return frames
+
+
+def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
     if track is None:
         return render_idle(now or datetime.now())
     if not (track.title or track.artist or track.album):
         return render_input(track.source or "Unknown")
 
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), BG)
-    _draw_cover(canvas, cover, paused=not track.is_playing)
+    art_frame = _render_art_card(track, cover)
+    text_frames = _render_text_frames(track)
 
-    draw = ImageDraw.Draw(canvas)
-    title_font = _font(6)
-    detail_font = _font(6)
-    draw.text(
-        (TEXT_X, 1),
-        _fit(track.title, title_font, TEXT_W),
-        fill=TEXT,
-        font=title_font,
-    )
-    draw.text(
-        (TEXT_X, 9),
-        _fit(track.artist, detail_font, TEXT_W),
-        fill=MUTED,
-        font=detail_font,
-    )
-    draw.text(
-        (TEXT_X, 17),
-        _fit(track.album, detail_font, TEXT_W),
-        fill=MUTED,
-        font=detail_font,
-    )
-    if track.is_playing:
-        _draw_status(canvas, track)
-    else:
-        _draw_status(canvas, track, label="PAUSED")
-    return _png(canvas)
+    all_frames = [art_frame] + text_frames
+    durations = [ART_DURATION_MS] + [TEXT_FRAME_DURATION_MS] * len(text_frames)
+
+    return _webp_animated(all_frames, durations)
 
 
 def render_idle(now: datetime) -> bytes:
@@ -164,8 +188,8 @@ def render_input(source: str) -> bytes:
     draw.text((4, 6), "PLAYING VIA", fill=MUTED, font=label_font)
     draw.rectangle((4, 13, 8, 17), outline=ACCENT)
     source_font = _font(9)
-    text = _fit(source, source_font, 54)
-    width = int(source_font.getlength(text))
-    draw.text(((WIDTH - width) // 2, 15), text, fill=TEXT, font=source_font)
+    clean = " ".join(str(source or "Unknown").split())
+    width = int(source_font.getlength(clean))
+    draw.text(((WIDTH - width) // 2, 15), clean, fill=TEXT, font=source_font)
     draw.rectangle((0, HEIGHT - 2, WIDTH - 1, HEIGHT - 1), fill=ACCENT)
     return _png(canvas)

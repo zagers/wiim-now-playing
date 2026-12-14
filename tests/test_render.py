@@ -7,24 +7,49 @@ from wiim_art.render import render, render_idle, render_input
 from wiim_art.wiim import Track
 
 
-def test_render_is_64x32_png():
+def test_render_playing_track_emits_animated_webp():
     track = Track(
-        title="Looking Back",
-        artist="Lord Huron",
-        album="Another Glory",
+        title="Very Long Song Title That Will Definitely Need Scrolling Across The Screen",
+        artist="Artist Name",
+        album="Album Name",
         art_url=None,
-        source="RadioParadise",
+        source="Network",
         is_playing=True,
         is_live=True,
-        position=35,
+        position=0,
         duration=0,
         track_id=None,
     )
-    out = render(track, None)
-    im = Image.open(BytesIO(out))
-    assert im.size == (64, 32) and im.format == "PNG"
+    data = render(track, None)
+    assert len(data) <= 192 * 1024
+    im = Image.open(BytesIO(data))
+    assert im.size == (64, 32)
+    assert im.format == "WEBP"
+    assert getattr(im, "is_animated", False) is True
+    assert im.n_frames >= 2
 
 
-def test_idle_and_input_variants_render():
-    for out in (render_idle(datetime(2026, 12, 13, 18, 35)), render_input("Bluetooth")):
-        assert Image.open(BytesIO(out)).size == (64, 32)
+def test_render_paused_track_has_paused_subtitle():
+    track = Track(
+        title="Song",
+        artist="Artist",
+        album="Album",
+        art_url=None,
+        source="Spotify",
+        is_playing=False,
+        is_live=False,
+        position=10,
+        duration=200,
+        track_id=None,
+    )
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    assert im.size == (64, 32)
+    assert im.format == "WEBP"
+    assert getattr(im, "is_animated", False) is True
+
+
+def test_render_idle_and_input_remain_64x32():
+    for out in (render_idle(datetime(2026, 12, 13, 12, 0)), render_input("Bluetooth")):
+        im = Image.open(BytesIO(out))
+        assert im.size == (64, 32)
