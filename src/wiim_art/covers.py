@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import OrderedDict
 from urllib.parse import quote
 
@@ -8,6 +9,14 @@ import requests
 
 MAX_COVER_BYTES = 2 * 1024 * 1024
 USER_AGENT = "wiim-art/0.1"
+VERSION_MARKERS = (
+    "remaster",
+    "deluxe",
+    "explicit",
+    "feat",
+    "anniversary",
+    "edition",
+)
 
 
 def candidate_urls(title: str, artist: str) -> list[str]:
@@ -18,13 +27,23 @@ def candidate_urls(title: str, artist: str) -> list[str]:
     ]
 
 
+def _strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
 def _normalize(value: object) -> str:
-    return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
+    return re.sub(r"[^a-z0-9]+", "", _strip_accents(str(value or "")).casefold())
 
 
 def _normalize_title(value: object) -> str:
-    """Casefold and drop trailing parentheticals such as "(Remastered)"."""
-    stripped = re.sub(r"[\(\[].*?[\)\]]", " ", str(value or ""))
+    """Normalize case/accents and drop release suffixes such as "(Remastered)"."""
+
+    def drop_version(match: re.Match[str]) -> str:
+        text = match.group(0).casefold()
+        return " " if any(word in text for word in VERSION_MARKERS) else match.group(0)
+
+    stripped = re.sub(r"[\(\[][^\)\]]*[\)\]]", drop_version, str(value or ""))
     return _normalize(stripped)
 
 

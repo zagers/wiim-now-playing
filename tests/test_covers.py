@@ -4,6 +4,7 @@ from wiim_art.covers import (
     _itunes_cover,
     candidate_urls,
     fetch_cover,
+    lookup_cover,
 )
 
 
@@ -116,3 +117,23 @@ def test_deezer_cover_matches_title_and_artist():
         _deezer_cover(payload, "Right Song", "Right Artist")
         == "https://example/right.jpg"
     )
+
+
+def test_itunes_cover_ignores_accents():
+    payload = {
+        "results": [
+            {
+                "trackName": "Déjà Vu",
+                "artistName": "Beyoncé",
+                "artworkUrl100": "https://example/accents.jpg",
+            }
+        ]
+    }
+    assert _itunes_cover(payload, "Deja Vu", "Beyonce") == "https://example/accents.jpg"
+
+
+def test_lookup_cover_closes_search_response_on_error(monkeypatch):
+    response = FakeResponse(status=500)
+    monkeypatch.setattr("wiim_art.covers.requests.get", lambda *a, **k: response)
+    assert lookup_cover("A", "B") is None
+    assert response.closed

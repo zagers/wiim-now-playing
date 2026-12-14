@@ -24,6 +24,13 @@ def cover_key(track: Track) -> tuple[str, ...]:
     return (*track.identity, track.art_url or "")
 
 
+def fetchable_url(track: Track) -> str | None:
+    url = track.art_url
+    if not url or not url.startswith(("http://", "https://")):
+        return None
+    return url
+
+
 def cover_for(track: Track, covers: CoverCache | None) -> bytes | None:
     """Return cover bytes for a track, using the cache and fallback lookup."""
     if covers is None:
@@ -32,8 +39,9 @@ def cover_for(track: Track, covers: CoverCache | None) -> bytes | None:
     cached = covers.get(key)
     if cached is not None:
         return cached
-    data = fetch_cover(track.art_url) if track.art_url else None
-    if data is None and not track.art_url and track.title:
+    url = fetchable_url(track)
+    data = fetch_cover(url) if url else None
+    if data is None and url is None and track.title:
         data = lookup_cover(track.title, track.artist)
     if data is not None:
         covers.put(key, data)
@@ -63,6 +71,8 @@ class Bridge:
         self._pending_since: float | None = None
         self._last_idle_minute: str | None = None
         self._idle_since: float | None = None
+        self._last_progress_at: float | None = None
+        self._cover_key: tuple | None = None
         self._cover_tries = 0
         self._last_cover_try: float | None = None
         self._cover_missing = False
@@ -124,11 +134,15 @@ class Bridge:
         if changed:
             if self._pending_key != key:
                 self._pending_since = now
+            if self._cover_key != key:
+                self._cover_tries = 0
+                self._last_cover_try = None
+                self._cover_key = key
             self._pending_key = key
-            self._cover_tries = 0
-            self._last_cover_try = None
 
         pending = self._pending_key == key
+        if not changed and not pending and self._pending_key is not None:
+            self._pending_key = None  # back on the displayed track
         cover_due = (
             self._cover_missing
             and self._cover_tries < COVER_RETRY_LIMIT
@@ -142,8 +156,10 @@ class Bridge:
             and not pending
             and track.is_playing
             and track.duration > 0
-            and self._last_push_at is not None
-            and now - self._last_push_at >= PROGRESS_REFRESH_SECONDS
+            and (
+                self._last_progress_at is None
+                or now - self._last_progress_at >= PROGRESS_REFRESH_SECONDS
+            )
         )
         if not changed and not pending and not cover_due and not progress_due:
             return False
@@ -152,7 +168,11 @@ class Bridge:
             self._last_cover_try = now
             self._cover_tries += 1
 
-        cover = cover_for(track, self._covers)
+        if changed or pending or cover_due:
+            cover = cover_for(track, self._covers)
+        else:
+            cover = self._covers.get(cover_key(track)) if self._covers else None
+
         if cover is None:
             self._cover_missing = True
             if pending and self._last_image is not None:
@@ -167,6 +187,7 @@ class Bridge:
             self._last_key = key
             self._pending_key = None
             self._idle_since = None
+            self._last_progress_at = now
             return False
         if not self._push(image, now):
             self._pending_key = key
@@ -176,6 +197,7 @@ class Bridge:
         self._pending_key = None
         self._last_image = image
         self._last_push_at = now
+        self._last_progress_at = now
         self._last_idle_minute = None
         self._idle_since = None
         return True

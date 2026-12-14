@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
-from wiim_art.service import Bridge, cover_for
+from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.wiim import Track, WiimError
 
 
@@ -121,8 +121,56 @@ def test_skips_identical_frames_on_change():
     b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: b"same")
     assert b.tick(now=0) is True
     b._wiim.track = _track("B")
-    assert b.tick(now=60.0) is False
+    assert b.tick(now=60.0) is False  # debounce window
+    assert b.tick(now=61.6) is False  # rendered frame is identical
     assert len(tid.pushed) == 1
+
+
+def test_returning_to_pending_track_still_debounces():
+    tid = FakeTidbyt()
+    b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: t.title.encode())
+    assert b.tick(now=0) is True
+    b._wiim.track = _track("B")
+    assert b.tick(now=1.0) is False
+    b._wiim.track = _track("A")
+    assert b.tick(now=2.0) is False
+    b._wiim.track = _track("B")
+    assert b.tick(now=3.0) is False  # pending window restarts here
+    assert b.tick(now=4.6) is True
+
+
+def test_progress_plateau_does_not_refetch_cover(monkeypatch):
+    calls = []
+
+    def fake_cover(track, covers):
+        calls.append(1)
+        covers.put(cover_key(track), b"cover")
+        return b"cover"
+
+    monkeypatch.setattr("wiim_art.service.cover_for", fake_cover)
+    track = Track(
+        title="A",
+        artist="B",
+        album="C",
+        art_url=None,
+        source="Spotify",
+        is_playing=True,
+        is_live=False,
+        position=0,
+        duration=200,
+        track_id=None,
+    )
+    b = Bridge(
+        FakeWiim(track),
+        FakeTidbyt(),
+        CoverCache(),
+        renderer=lambda t, c: b"frame",  # ignores position, so frames repeat
+    )
+    assert b.tick(now=0) is True
+    b._wiim.track = Track(**{**track.__dict__, "position": 200})
+    for t in range(2, 92, 2):
+        b.tick(now=t)
+    assert len(calls) == 1
 
 
 def test_refreshes_progress_bar_periodically(monkeypatch):
@@ -174,6 +222,17 @@ def test_cover_for_skips_lookup_when_url_fetch_fails(monkeypatch):
     art_track = Track(**{**track.__dict__, "art_url": "https://example/cover.jpg"})
     assert cover_for(art_track, CoverCache()) is None
     assert called == []
+
+
+def test_cover_for_treats_non_http_url_as_missing(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
+    )
+    track = _track("A")
+    art_track = Track(**{**track.__dict__, "art_url": "file:///cover.jpg"})
+    assert cover_for(art_track, CoverCache()) == b"lookup"
+    assert called
 
 
 def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
