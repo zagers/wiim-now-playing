@@ -16,6 +16,7 @@ DEBOUNCE_SECONDS = 1.5
 COVER_RETRY_SECONDS = 15.0
 COVER_RETRY_LIMIT = 4
 IDLE_GRACE_SECONDS = 30.0
+PAUSED_TIMEOUT_SECONDS = 60.0
 BACKOFF_SECONDS = (5.0, 10.0, 30.0)
 
 
@@ -70,6 +71,7 @@ class Bridge:
         self._pending_since: float | None = None
         self._last_idle_minute: str | None = None
         self._idle_since: float | None = None
+        self._paused_since: float | None = None
         self._cover_key: tuple | None = None
         self._cover_tries = 0
         self._last_cover_try: float | None = None
@@ -198,7 +200,19 @@ class Bridge:
             self._note_failure(now, exc)
             return False
         if track is None:
+            self._paused_since = None
             return self._tick_idle(now)
+
+        if not track.is_playing:
+            if self._paused_since is None:
+                self._paused_since = now
+            # If paused for longer than PAUSED_TIMEOUT_SECONDS, switch to clock immediately
+            if now - self._paused_since >= PAUSED_TIMEOUT_SECONDS:
+                self._idle_since = 0.0  # bypass idle grace since we already waited PAUSED_TIMEOUT_SECONDS
+                return self._tick_idle(now)
+        else:
+            self._paused_since = None
+
         return self._tick_track(track, now)
 
     def run_forever(self) -> None:

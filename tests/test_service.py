@@ -260,3 +260,38 @@ def test_once_returns_nonzero_when_unreachable(monkeypatch):
     from wiim_art.service import main
 
     assert main(["--once"]) == 1
+
+
+def test_paused_track_transitions_to_clock_after_timeout():
+    tid = FakeTidbyt()
+    track_playing = Track("A", "B", "C", None, "Spotify", True, False, 0, 200, None)
+    track_paused = Track("A", "B", "C", None, "Spotify", False, False, 0, 200, None)
+    wiim = FakeWiim(track_playing)
+    b = Bridge(
+        wiim,
+        tid,
+        CoverCache(),
+        renderer=lambda t, c: b"clock" if t is None else (b"paused" if not t.is_playing else b"play"),
+    )
+    # Starts playing at t=0
+    assert b.tick(now=0) is True
+    assert tid.pushed[-1] == b"play"
+
+    # User pauses at t=10
+    wiim.track = track_paused
+    assert b.tick(now=10) is False  # debounce window
+    assert b.tick(now=12) is True
+    assert tid.pushed[-1] == b"paused"
+
+    # Still paused at t=40 (within 1 min of pause)
+    assert b.tick(now=40) is False
+
+    # Paused for > 60s (t=75, which is 65s after pause at t=10)
+    assert b.tick(now=75) is True
+    assert tid.pushed[-1] == b"clock"
+
+    # When music resumes at t=90, immediately returns to track
+    wiim.track = track_playing
+    assert b.tick(now=90) is False  # debounce
+    assert b.tick(now=92) is True
+    assert tid.pushed[-1] == b"play"
