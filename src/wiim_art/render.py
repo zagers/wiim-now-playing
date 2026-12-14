@@ -13,8 +13,10 @@ ACCENT = "#FFB347"
 TEAL = "#2BD9C3"
 
 ART_DURATION_MS = 5000
-TEXT_FRAME_DURATION_MS = 200
-HOLD_FRAMES = 5
+TARGET_TEXT_DURATION_MS = 12000
+MIN_FRAME_DURATION_MS = 150
+MAX_FRAME_DURATION_MS = 300
+HOLD_RATIO = 0.25
 
 
 def _font(size: int) -> ImageFont.ImageFont:
@@ -91,16 +93,16 @@ def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, step: int = 3)
     if text_w <= max_w:
         return [start_x]
     min_x = start_x - (text_w - max_w)
-    positions = [start_x] * HOLD_FRAMES
+    steps = []
     x = start_x
     while x > min_x:
         x = max(min_x, x - step)
-        positions.append(x)
-    positions.extend([min_x] * HOLD_FRAMES)
-    return positions
+        steps.append(x)
+    hold_count = max(4, int(len(steps) * HOLD_RATIO))
+    return ([start_x] * hold_count) + steps + ([min_x] * hold_count)
 
 
-def _render_text_frames(track) -> list[Image.Image]:
+def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
     title = str(track.title or "").strip()
     artist = str(track.artist or "").strip()
     album = str(track.album or "").strip()
@@ -138,7 +140,15 @@ def _render_text_frames(track) -> list[Image.Image]:
             draw.text((s_x, 19), sub_text, fill=sub_color, font=sub_font)
         frames.append(frame)
 
-    return frames
+    if total_frames <= 1:
+        # Static text card - single frame held for target duration
+        durations = [TARGET_TEXT_DURATION_MS]
+    else:
+        # Dynamic duration per frame to hit ~TARGET_TEXT_DURATION_MS total
+        frame_dur = max(MIN_FRAME_DURATION_MS, min(MAX_FRAME_DURATION_MS, TARGET_TEXT_DURATION_MS // total_frames))
+        durations = [frame_dur] * total_frames
+
+    return frames, durations
 
 
 def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
@@ -148,10 +158,10 @@ def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
         return render_input(track.source or "Unknown")
 
     art_frame = _render_art_card(track, cover)
-    text_frames = _render_text_frames(track)
+    text_frames, text_durations = _render_text_frames(track)
 
     all_frames = [art_frame] + text_frames
-    durations = [ART_DURATION_MS] + [TEXT_FRAME_DURATION_MS] * len(text_frames)
+    durations = [ART_DURATION_MS] + text_durations
 
     return _webp_animated(all_frames, durations)
 
