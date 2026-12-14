@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import time
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .covers import CoverCache, fetch_cover, lookup_cover
@@ -18,6 +20,8 @@ COVER_RETRY_LIMIT = 4
 IDLE_GRACE_SECONDS = 30.0
 PAUSED_TIMEOUT_SECONDS = 60.0
 BACKOFF_SECONDS = (5.0, 10.0, 30.0)
+LOG_MAX_BYTES = 1_000_000
+LOG_BACKUP_COUNT = 3
 
 
 def cover_key(track: Track) -> tuple[str, ...]:
@@ -222,6 +226,23 @@ class Bridge:
             time.sleep(self.poll_seconds)
 
 
+def configure_logging(verbose: bool, log_file: Path | None = None) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    handlers: list[logging.Handler] | None = None
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers = [
+            RotatingFileHandler(
+                log_file,
+                maxBytes=LOG_MAX_BYTES,
+                backupCount=LOG_BACKUP_COUNT,
+                encoding="utf-8",
+            )
+        ]
+    logging.basicConfig(level=level, format=fmt, handlers=handlers, force=True)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="WiiM album art on a TidByt")
     parser.add_argument("--once", action="store_true", help="render and push one frame")
@@ -237,6 +258,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="preview output path for --dry-run",
     )
     parser.add_argument("--host", help="WiiM host or IP (overrides .env)")
+    parser.add_argument(
+        "--log-file",
+        type=Path,
+        help=(
+            "write logs to a rotating file (1 MB, 3 backups) instead of stderr; "
+            "useful for launchd/background runs"
+        ),
+    )
     parser.add_argument("--verbose", action="store_true")
     return parser
 
@@ -245,10 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     from .config import Config
 
     args = _build_parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
+    configure_logging(args.verbose, args.log_file)
 
     config = Config.load()
     wiim = WiimClient(args.host or config.wiim_host)

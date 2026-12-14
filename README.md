@@ -75,6 +75,9 @@ launchctl print gui/$(id -u)/com.wiimart | head -30
 tail -f ~/Library/Logs/wiimart.log
 ```
 
+The app log (`~/Library/Logs/wiimart.log`) rotates automatically (1 MB, 3 backups).
+Launchd stdout/stderr goes to `~/Library/Logs/wiimart.stderr.log`.
+
 After changing `.env` (for example, rotating the token), sync and restart:
 
 ```sh
@@ -229,5 +232,7 @@ No code changes are needed.
   display is online; trust the push result and the screen, not `lastSeen`.
 - If the WiiM hostname changes or mDNS resolution fails, set `WIIM_HOST` to its local IP address.
 - If local HTTPS fails, the client retries plain HTTP on port 80.
-- The log is append-only. If it grows large, truncate it with:
-  `: > ~/Library/Logs/wiimart.log`
+- App logs rotate automatically when using `--log-file` (1 MB x 3 backups). For the macOS
+  launchd install this is `~/Library/Logs/wiimart.log` (with `wiimart.log.1` etc. as
+  older backups); launchd stderr is in `~/Library/Logs/wiimart.stderr.log`. On Pi/systemd,
+  use `journalctl -u wiimart`.

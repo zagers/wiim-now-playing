@@ -295,3 +295,30 @@ def test_paused_track_transitions_to_clock_after_timeout():
     assert b.tick(now=90) is False  # debounce
     assert b.tick(now=92) is True
     assert tid.pushed[-1] == b"play"
+
+import logging
+from pathlib import Path
+
+from wiim_art.service import configure_logging
+
+
+def test_configure_logging_rotates_file(tmp_path: Path, monkeypatch):
+    import wiim_art.service as service
+
+    monkeypatch.setattr(service, "LOG_MAX_BYTES", 1024)
+    monkeypatch.setattr(service, "LOG_BACKUP_COUNT", 2)
+    log = tmp_path / "wiimart.log"
+    service.configure_logging(verbose=False, log_file=log)
+    logger = logging.getLogger("wiim_art")
+
+    for i in range(200):
+        logger.info("line-%04d %s", i, "x" * 80)
+
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+
+    assert log.exists()
+    assert log.stat().st_size <= 1500
+    assert (tmp_path / "wiimart.log.1").exists()
+    # backup count 2 means at most .1 and .2
+    assert not (tmp_path / "wiimart.log.3").exists()

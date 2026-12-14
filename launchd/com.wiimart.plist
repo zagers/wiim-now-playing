@@ -9,6 +9,8 @@
         <string>$HOME/Library/Application Support/wiimart/venv/bin/python</string>
         <string>-m</string>
         <string>wiim_art</string>
+        <string>--log-file</string>
+        <string>$HOME/Library/Logs/wiimart.log</string>
     </array>
     <key>WorkingDirectory</key>
     <string>$HOME/Library/Application Support/wiimart</string>
@@ -24,8 +26,8 @@
         <string>1</string>
     </dict>
     <key>StandardOutPath</key>
-    <string>$HOME/Library/Logs/wiimart.log</string>
+    <string>$HOME/Library/Logs/wiimart.stderr.log</string>
     <key>StandardErrorPath</key>
-    <string>$HOME/Library/Logs/wiimart.log</string>
+    <string>$HOME/Library/Logs/wiimart.stderr.log</string>
 </dict>
 </plist>
