@@ -35,7 +35,8 @@ deploy:
 	"$(APP_DIR)/venv/bin/pip" install -q .
 	cp .env "$(APP_DIR)/.env"
 	chmod 600 "$(APP_DIR)/.env"
-	cp "$(PLIST)" "$(AGENT)"
+	sed "s|\$$HOME|$(HOME)|g" "$(PLIST)" > "$(AGENT)"
+	launchctl bootout gui/$$(id -u)/com.zagers.wiimart 2>/dev/null || true
 	launchctl bootout gui/$$(id -u)/com.wiimart 2>/dev/null || true
 	launchctl bootstrap gui/$$(id -u) "$(AGENT)"
 	@echo "Deployed. Logs: $(LOG)"
