@@ -12,7 +12,11 @@ dependencies = [
     "requests>=2.31",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
 [project.scripts]
+wiimart = "wiim_art.__main__:main"
 wiim-art = "wiim_art.__main__:main"
 
 [tool.setuptools]

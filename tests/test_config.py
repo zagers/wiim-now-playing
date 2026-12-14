@@ -18,3 +18,17 @@ def test_config_requires_token_and_device(tmp_path: Path):
         assert "TIDBYT_API_TOKEN" in str(exc)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_config_loads_env_from_working_directory(tmp_path: Path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text(
+        "WIIM_HOST=192.0.2.10\n"
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    config = Config.load()
+    assert config.wiim_host == "192.0.2.10"
+    assert config.tidbyt_device_id == "test-device"
+

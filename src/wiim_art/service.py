@@ -80,6 +80,7 @@ class Bridge:
             self._note_failure(now, exc)
             return False
         self._note_success()
+        LOG.info("Pushed %d-byte frame", len(image))
         return True
 
     def _tick_idle(self, now: float) -> bool:
@@ -179,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
     covers = CoverCache()
     tidbyt = TidbytClient(
         config.tidbyt_token,
+        config.tidbyt_device_id,
+        config.tidbyt_installation_id,
+    )
+    LOG.info(
+        "WiiM %s -> TidByt %s (%s)",
+        wiim.host,
         config.tidbyt_device_id,
         config.tidbyt_installation_id,
     )

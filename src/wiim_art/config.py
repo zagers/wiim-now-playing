@@ -37,7 +37,11 @@ class Config:
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
-        env_path = path if path is not None else ROOT / ".env"
+        if path is not None:
+            env_path = path
+        else:
+            cwd_env = Path.cwd() / ".env"
+            env_path = cwd_env if cwd_env.exists() else ROOT / ".env"
         values = load_dotenv(env_path)
         values.update(os.environ)
 
