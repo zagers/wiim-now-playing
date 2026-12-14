@@ -17,6 +17,7 @@ TARGET_TEXT_DURATION_MS = 12000
 MIN_FRAME_DURATION_MS = 150
 MAX_FRAME_DURATION_MS = 300
 HOLD_RATIO = 0.25
+MAX_SCROLL_FRAMES = 40
 
 
 def _font(size: int) -> ImageFont.ImageFont:
@@ -88,11 +89,14 @@ def _render_art_card(track, cover: bytes | None) -> Image.Image:
     return card
 
 
-def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, step: int = 3) -> list[int]:
+def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, base_step: int = 3) -> list[int]:
     start_x = 2
     if text_w <= max_w:
         return [start_x]
     min_x = start_x - (text_w - max_w)
+    distance = start_x - min_x
+    # Ensure scrolling finishes in at most MAX_SCROLL_FRAMES steps
+    step = max(base_step, (distance + MAX_SCROLL_FRAMES - 1) // MAX_SCROLL_FRAMES)
     steps = []
     x = start_x
     while x > min_x:
@@ -111,7 +115,7 @@ def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
     sub_font = _font(9)
 
     title_w = int(title_font.getlength(title)) if title else 0
-    title_offsets = _generate_scroll_offsets(title_w, WIDTH - 4, step=3)
+    title_offsets = _generate_scroll_offsets(title_w, WIDTH - 4, base_step=3)
 
     if not track.is_playing:
         sub_text = "PAUSED"
@@ -122,7 +126,7 @@ def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
         sub_color = MUTED
 
     sub_w = int(sub_font.getlength(sub_text)) if sub_text else 0
-    sub_offsets = _generate_scroll_offsets(sub_w, WIDTH - 4, step=2)
+    sub_offsets = _generate_scroll_offsets(sub_w, WIDTH - 4, base_step=2)
 
     total_frames = max(len(title_offsets), len(sub_offsets))
     if total_frames > len(title_offsets):

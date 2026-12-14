@@ -97,7 +97,7 @@ class Bridge:
 
     def _push(self, image: bytes, now: float) -> bool:
         try:
-            self._tidbyt.push_png(image, background=True)
+            self._tidbyt.push_image(image, background=True)
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
             self._note_failure(now, exc)
             return False

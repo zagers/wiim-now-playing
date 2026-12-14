@@ -18,8 +18,11 @@ class FakeTidbyt:
     def __init__(self):
         self.pushed = []
 
+    def push_image(self, image_data, background=True):
+        self.pushed.append(image_data)
+
     def push_png(self, png, background=True):
-        self.pushed.append(png)
+        self.push_image(png, background=background)
 
 
 def _track(title="A"):
