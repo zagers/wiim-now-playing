@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from .palette import extract_color_wash
 
 WIDTH, HEIGHT = 64, 32
 BG = "#081018"
@@ -74,20 +77,65 @@ def _cover_image(cover: bytes | None) -> Image.Image:
     return _placeholder_cover()
 
 
-def _render_art_card(track, cover: bytes | None) -> Image.Image:
-    card = _cover_image(cover)
+def draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x: int = 54, y: int = 2) -> None:
+    src = str(source or "").lower()
+    if "spotify" in src:
+        # Spotify green circle (#1ED760) with sound arcs
+        draw.ellipse((x, y, x + 7, y + 7), fill="#1ED760")
+        draw.arc((x + 1, y + 1, x + 6, y + 4), 200, 340, fill="#000000", width=1)
+        draw.arc((x + 2, y + 2, x + 5, y + 5), 200, 340, fill="#000000", width=1)
+        draw.arc((x + 2, y + 3, x + 4, y + 6), 200, 340, fill="#000000", width=1)
+    elif is_live or "radio" in src:
+        # Broadcast tower in amber (#FFB347)
+        draw.line((x + 3, y + 3, x + 3, y + 7), fill=ACCENT)
+        draw.point((x + 3, y + 2), fill="#FFFFFF")
+        draw.arc((x + 1, y, x + 5, y + 4), 210, 330, fill=ACCENT)
+        draw.arc((x, y - 1, x + 6, y + 5), 210, 330, fill=ACCENT)
+    elif "bluetooth" in src:
+        # Bluetooth rune in blue (#3399FF)
+        blue = "#3399FF"
+        draw.line((x + 3, y, x + 3, y + 7), fill=blue)
+        draw.line((x + 3, y, x + 6, y + 3), fill=blue)
+        draw.line((x + 6, y + 3, x + 1, y + 6), fill=blue)
+        draw.line((x + 3, y + 7, x + 6, y + 4), fill=blue)
+        draw.line((x + 6, y + 4, x + 1, y + 1), fill=blue)
+    else:
+        # Generic track dot in teal (#2BD9C3)
+        draw.ellipse((x + 2, y + 2, x + 5, y + 5), fill=TEAL)
+
+
+def _render_art_cards(track, cover: bytes | None) -> tuple[list[Image.Image], list[int]]:
+    base = _cover_image(cover)
     if not track.is_playing:
-        card = Image.blend(card, Image.new("RGB", card.size, BG), 0.5)
+        card = Image.blend(base, Image.new("RGB", base.size, BG), 0.5)
         draw = ImageDraw.Draw(card)
         # centered pause glyph
         draw.rectangle((26, 9, 29, 23), fill=TEXT)
         draw.rectangle((34, 9, 37, 23), fill=TEXT)
-    else:
-        # 4px corner dot
-        dot_color = ACCENT if track.is_live else TEAL
+        return [card], [ART_DURATION_MS]
+
+    # Generate 4-frame ambient audio pulse across bottom 2 rows (y=30..31)
+    frames: list[Image.Image] = []
+    pulse_dur = ART_DURATION_MS // 4  # 1250ms per step
+    durations = [pulse_dur] * 4
+
+    for frame_idx in range(4):
+        card = base.copy()
         draw = ImageDraw.Draw(card)
-        draw.ellipse((WIDTH - 6, 2, WIDTH - 3, 5), fill=dot_color)
-    return card
+        # Draw source badge
+        draw_source_badge(draw, track.source, track.is_live, x=54, y=2)
+        # Ambient wave
+        phase = frame_idx * (math.pi / 2)
+        for px in range(WIDTH):
+            val = (math.sin(px * 0.25 + phase) + 1) / 2.0  # 0.0 to 1.0
+            if val > 0.6:
+                draw.point((px, 30), fill=ACCENT)
+                draw.point((px, 31), fill="#C08530")
+            elif val > 0.2:
+                draw.point((px, 31), fill="#805520")
+        frames.append(card)
+
+    return frames, durations
 
 
 def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, base_step: int = 3) -> list[int]:
@@ -130,7 +178,7 @@ def _split_title(title: str, font: ImageFont.ImageFont, max_w: int = WIDTH - 4) 
     return [title]
 
 
-def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
+def _render_text_frames(track, bg_color: tuple[int, int, int] = (8, 16, 24)) -> tuple[list[Image.Image], list[int]]:
     title = str(track.title or "").strip()
     artist = str(track.artist or "").strip()
     album = str(track.album or "").strip()
@@ -170,7 +218,7 @@ def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
 
     frames: list[Image.Image] = []
     for t_x, s_x in zip(title_offsets, sub_offsets):
-        frame = Image.new("RGB", (WIDTH, HEIGHT), BG)
+        frame = Image.new("RGB", (WIDTH, HEIGHT), bg_color)
         draw = ImageDraw.Draw(frame)
 
         if len(title_lines) == 2:
@@ -221,11 +269,12 @@ def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
     if not (track.title or track.artist or track.album):
         return render_input(track.source or "Unknown")
 
-    art_frame = _render_art_card(track, cover)
-    text_frames, text_durations = _render_text_frames(track)
+    art_frames, art_durations = _render_art_cards(track, cover)
+    wash_color = extract_color_wash(cover)
+    text_frames, text_durations = _render_text_frames(track, bg_color=wash_color)
 
-    all_frames = [art_frame] + text_frames
-    durations = [ART_DURATION_MS] + text_durations
+    all_frames = art_frames + text_frames
+    durations = art_durations + text_durations
 
     return _webp_animated(all_frames, durations)
 
