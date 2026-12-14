@@ -25,13 +25,14 @@ not need a Spotify login or any cloud music account.
 ```sh
 cd /path/to/album-art
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install ".[dev]"
 cp .env.example .env
 chmod 600 .env
 ```
 
-Re-run `make deploy` after changing the Python code; the service runs its own
-installed copy in `~/Library/Application Support/wiimart`, not the working tree.
+Re-run `make deploy` (or `.venv/bin/pip install ".[dev]"`) after changing the
+Python code; the service runs its own installed copy in
+`~/Library/Application Support/wiimart`, not the working tree.
 
 Edit `.env`:
 
@@ -120,9 +121,11 @@ No code changes are needed.
   Live radio shows a `LIVE` badge; tracks show a progress bar that refreshes
   every 30 seconds.
 - **Paused:** dimmed cover with a pause glyph and `PAUSED`.
-- **Stopped:** a clock, updated once per minute.
+- **Stopped:** after a 30-second grace period, a clock that updates each minute.
 - **No metadata** (Bluetooth, line-in, optical): a `PLAYING VIA <source>` tile.
-- **Missing art:** looks up the cover by title/artist on iTunes, then Deezer.
+- **Missing art:** looks up the cover by title/artist on iTunes, then Deezer,
+  accepting only confident matches and keeping a generic tile otherwise. A
+  failed cover fetch is retried a few times for the same track.
 - **WiiM or TidByt outage:** keeps the last image, backs off, and retries.
 
 ## Tests
@@ -141,3 +144,5 @@ No code changes are needed.
   display is online; trust the push result and the screen, not `lastSeen`.
 - If the WiiM hostname changes, update `WIIM_HOST` (an IP address works too).
 - If local HTTPS fails, the client retries plain HTTP on port 80.
+- The log is append-only. If it grows large, truncate it with
+  `: > ~/Library/Logs/wiimart.log` (the agent keeps writing to the same file).

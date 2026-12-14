@@ -1,6 +1,22 @@
 from pathlib import Path
 
+import pytest
+
 from wiim_art.config import Config, load_dotenv
+
+KEYS = (
+    "WIIM_HOST",
+    "TIDBYT_DEVICE_ID",
+    "TIDBYT_API_TOKEN",
+    "TIDBYT_INSTALLATION_ID",
+    "POLL_SECONDS",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_environment(monkeypatch):
+    for key in KEYS:
+        monkeypatch.delenv(key, raising=False)
 
 
 def test_load_dotenv_ignores_comments_and_quotes(tmp_path: Path):

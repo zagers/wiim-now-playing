@@ -9,26 +9,34 @@ from pathlib import Path
 from .covers import CoverCache, fetch_cover, lookup_cover
 from .render import render
 from .tidbyt import TidbytClient
-from .wiim import Track, WiimClient
+from .wiim import Track, WiimClient, WiimError
 
 LOG = logging.getLogger("wiim_art")
 DEBOUNCE_SECONDS = 1.5
+COVER_RETRY_SECONDS = 15.0
+COVER_RETRY_LIMIT = 4
+IDLE_GRACE_SECONDS = 30.0
 PROGRESS_REFRESH_SECONDS = 30.0
 BACKOFF_SECONDS = (5.0, 10.0, 30.0)
+
+
+def cover_key(track: Track) -> tuple[str, ...]:
+    return (*track.identity, track.art_url or "")
 
 
 def cover_for(track: Track, covers: CoverCache | None) -> bytes | None:
     """Return cover bytes for a track, using the cache and fallback lookup."""
     if covers is None:
         return None
-    cached = covers.get(track.identity)
+    key = cover_key(track)
+    cached = covers.get(key)
     if cached is not None:
         return cached
     data = fetch_cover(track.art_url) if track.art_url else None
-    if data is None and track.title:
+    if data is None and not track.art_url and track.title:
         data = lookup_cover(track.title, track.artist)
     if data is not None:
-        covers.put(track.identity, data)
+        covers.put(key, data)
     return data
 
 
@@ -52,7 +60,12 @@ class Bridge:
         self._last_image: bytes | None = None
         self._last_push_at: float | None = None
         self._pending_key: tuple | None = None
+        self._pending_since: float | None = None
         self._last_idle_minute: str | None = None
+        self._idle_since: float | None = None
+        self._cover_tries = 0
+        self._last_cover_try: float | None = None
+        self._cover_missing = False
         self._failure_count = 0
         self._backoff_until = 0.0
 
@@ -85,6 +98,13 @@ class Bridge:
         return True
 
     def _tick_idle(self, now: float) -> bool:
+        if self._idle_since is None:
+            self._idle_since = now
+        if (
+            self._last_image is not None
+            and now - self._idle_since < IDLE_GRACE_SECONDS
+        ):
+            return False
         minute = datetime.now().strftime("%Y-%m-%dT%H:%M")
         if self._last_idle_minute == minute and self._last_image is not None:
             return False
@@ -93,36 +113,60 @@ class Bridge:
             return False
         self._last_idle_minute = minute
         self._last_key = None
+        self._pending_key = None
         self._last_image = image
         self._last_push_at = now
         return True
 
     def _tick_track(self, track: Track, now: float) -> bool:
         key = self._state_key(track)
-        pending = self._pending_key == key
         changed = key != self._last_key
-        if not changed and not pending:
-            progress_due = (
-                track.is_playing
-                and track.duration > 0
-                and self._last_push_at is not None
-                and now - self._last_push_at >= PROGRESS_REFRESH_SECONDS
+        if changed:
+            if self._pending_key != key:
+                self._pending_since = now
+            self._pending_key = key
+            self._cover_tries = 0
+            self._last_cover_try = None
+
+        pending = self._pending_key == key
+        cover_due = (
+            self._cover_missing
+            and self._cover_tries < COVER_RETRY_LIMIT
+            and (
+                self._last_cover_try is None
+                or now - self._last_cover_try >= COVER_RETRY_SECONDS
             )
-            if not progress_due:
-                return False
-
-        elapsed = (
-            now - self._last_push_at if self._last_push_at is not None else None
         )
-        cover = cover_for(track, self._covers)
+        progress_due = (
+            not changed
+            and not pending
+            and track.is_playing
+            and track.duration > 0
+            and self._last_push_at is not None
+            and now - self._last_push_at >= PROGRESS_REFRESH_SECONDS
+        )
+        if not changed and not pending and not cover_due and not progress_due:
+            return False
 
-        if self._last_image is not None and elapsed is not None:
-            if cover is None and elapsed < DEBOUNCE_SECONDS:
-                self._pending_key = key
-                return False
+        if changed or cover_due:
+            self._last_cover_try = now
+            self._cover_tries += 1
+
+        cover = cover_for(track, self._covers)
+        if cover is None:
+            self._cover_missing = True
+            if pending and self._last_image is not None:
+                since = self._pending_since if self._pending_since is not None else now
+                if now - since < DEBOUNCE_SECONDS:
+                    return False
+        else:
+            self._cover_missing = False
 
         image = self._renderer(track, cover)
-        if not changed and not pending and image == self._last_image:
+        if image == self._last_image:
+            self._last_key = key
+            self._pending_key = None
+            self._idle_since = None
             return False
         if not self._push(image, now):
             self._pending_key = key
@@ -133,6 +177,7 @@ class Bridge:
         self._last_image = image
         self._last_push_at = now
         self._last_idle_minute = None
+        self._idle_since = None
         return True
 
     def tick(self, now: float | None = None) -> bool:
@@ -199,7 +244,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.dry_run:
-        track = wiim.get_state()
+        try:
+            track = wiim.get_state()
+        except WiimError as exc:
+            LOG.error("WiiM unreachable: %s", exc)
+            return 1
         cover = cover_for(track, covers) if track is not None else None
         png = render(track, cover)
         args.preview.write_bytes(png)
@@ -209,8 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     bridge = Bridge(wiim, tidbyt, covers)
     bridge.poll_seconds = config.poll_seconds
     if args.once:
-        bridge.tick()
-        return 0
+        return 0 if bridge.tick() else 1
     try:
         bridge.run_forever()
     except KeyboardInterrupt:

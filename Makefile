@@ -11,7 +11,7 @@ LOG := $(HOME)/Library/Logs/wiimart.log
 
 venv:
 	python3 -m venv $(VENV)
-	$(PIP) install -e ".[dev]"
+	$(PIP) install ".[dev]"
 
 install: venv
 
