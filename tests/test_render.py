@@ -93,3 +93,27 @@ def test_render_short_static_text_card_has_target_duration():
     assert getattr(im, "is_animated", False) is True
     # Art frame + 1 static text frame
     assert im.n_frames == 2
+
+
+def test_render_webp_is_lossless_without_near_bg_artifacts():
+    track = Track(
+        title="Looking Back",
+        artist="Lord Huron",
+        album="Another Glory",
+        art_url=None,
+        source="Network",
+        is_playing=True,
+        is_live=True,
+        position=0,
+        duration=0,
+        track_id=None,
+    )
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    im.seek(1)
+    frame = im.convert("RGB")
+    colors = frame.getcolors(maxcolors=2048)
+    # Background #081018 is RGB (8, 16, 24)
+    pure_bg_count = sum(cnt for cnt, col in colors if col == (8, 16, 24))
+    # In a 64x32 frame (2048 pixels) with text, at least 60% of pixels must be pure background
+    assert pure_bg_count > 1200

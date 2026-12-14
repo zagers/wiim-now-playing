@@ -48,6 +48,7 @@ def _webp_animated(frames: list[Image.Image], durations: list[int]) -> bytes:
         save_all=True,
         append_images=frames[1:],
         duration=durations,
+        lossless=True,
         loop=0,
     )
     return buf.getvalue()
