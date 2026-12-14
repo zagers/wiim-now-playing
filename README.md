@@ -117,11 +117,13 @@ No code changes are needed.
 
 ## How it behaves
 
-- **Playing:** 32×32 cover on the left; title, artist, and album on the right.
-  Live radio shows a `LIVE` badge; tracks show a progress bar that refreshes
-  every 30 seconds.
-- **Paused:** dimmed cover with a pause glyph and `PAUSED`.
-- **Stopped:** after a 30-second grace period, a clock that updates each minute.
+- **Playing:** Alternates between a full-bleed 64×32 album art card (~5s) and a
+  full-width text card (~8s) with a large 14px title and a 9px `Artist · Album`
+  subtitle (each scrolling smoothly across the panel if wider than 64px). A 4px
+  corner dot provides color cues: amber for live radio, teal for standard tracks.
+- **Paused:** The art card dims 50% with centered pause bars; the text card
+  displays `PAUSED` in place of the artist line.
+- **Stopped:** after a 30-second grace period, a full-screen clock that updates each minute.
 - **No metadata** (Bluetooth, line-in, optical): a `PLAYING VIA <source>` tile.
 - **Missing art:** looks up the cover by title/artist on iTunes, then Deezer,
   accepting only confident matches and keeping a generic tile otherwise. A
