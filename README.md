@@ -14,7 +14,7 @@ not need a Spotify login or any cloud music account.
 
 ## Requirements
 
-- Python 3.12+
+- Python 3.11+
 - A WiiM / LinkPlay device reachable on the local network (WiiM Mini, Pro, Plus, Amp, etc.)
 - A TidByt device and API token (TidByt app → Settings → General → Get API Key).
   The device ID is embedded in the token; the display name is not the ID.
