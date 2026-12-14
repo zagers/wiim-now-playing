@@ -1,0 +1,20 @@
+from pathlib import Path
+
+from wiim_art.config import Config, load_dotenv
+
+
+def test_load_dotenv_ignores_comments_and_quotes(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text('A=1\n# comment\nB="two"\n\nC=three\n')
+    assert load_dotenv(env) == {"A": "1", "B": "two", "C": "three"}
+
+
+def test_config_requires_token_and_device(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("WIIM_HOST=wiim.local\n")
+    try:
+        Config.load(env)
+    except ValueError as exc:
+        assert "TIDBYT_API_TOKEN" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")

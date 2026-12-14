@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wiimart"
+version = "0.1.0"
+description = "Show WiiM Mini now-playing album art on a TidByt"
+requires-python = ">=3.12"
+dependencies = [
+    "Pillow>=10",
+    "requests>=2.31",
+]
+
+[project.scripts]
+wiim-art = "wiim_art.__main__:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
