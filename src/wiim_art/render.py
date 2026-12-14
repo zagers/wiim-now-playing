@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -22,8 +23,23 @@ MAX_FRAME_DURATION_MS = 300
 HOLD_RATIO = 0.25
 MAX_SCROLL_FRAMES = 40
 
+FONT_CANDIDATES = [
+    "/System/Library/Fonts/Geneva.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+    "/System/Library/Fonts/LucidaGrande.ttc",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/Library/Fonts/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+
 
 def _font(size: int) -> ImageFont.ImageFont:
+    for candidate in FONT_CANDIDATES:
+        if Path(candidate).exists():
+            try:
+                return ImageFont.truetype(candidate, size)
+            except Exception:
+                continue
     try:
         return ImageFont.load_default(size=size)
     except TypeError:  # Pillow < 10.1

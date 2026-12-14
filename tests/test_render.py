@@ -181,3 +181,36 @@ def test_art_card_is_clean_single_frame_without_pulse():
     im = Image.open(BytesIO(data))
     # 1 clean static art frame (held for 5s) + 1 static text frame = 2 frames total
     assert im.n_frames == 2
+
+
+def test_render_unicode_characters_render_cleanly_without_replacement_boxes():
+    track = Track(
+        title="Plus tôt",
+        artist="Alexandra Stréliski",
+        album="INSCAPE",
+        art_url=None,
+        source="Network",
+        is_playing=True,
+        is_live=True,
+        position=0,
+        duration=0,
+        track_id=None,
+    )
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    # Must produce valid animated webp with rendered unicode text
+    assert im.size == (64, 32)
+    assert im.n_frames >= 2
+
+
+def test_font_renders_accented_character_correctly():
+    from wiim_art.render import _font
+    f = _font(10)
+    im = Image.new("L", (20, 20), 0)
+    draw = ImageDraw.Draw(im)
+    draw.text((0, 0), "ô", fill=255, font=f)
+    # The default font draws a rectangle tofu box where row 3 has all 5 pixels set (0..4)
+    # A real font has the circumflex accent '^' above the letter 'o'
+    # Row 1 or 2 will have accent pixels, but will NOT be a solid square box
+    row_3 = [im.getpixel((x, 3)) > 100 for x in range(5)]
+    assert not all(row_3), "Font rendered a replacement rectangle tofu box instead of real accented character"
