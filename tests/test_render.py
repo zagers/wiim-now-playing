@@ -136,3 +136,11 @@ def test_render_multi_line_title_stays_static_when_wrapped():
     im = Image.open(BytesIO(data))
     # Art frame + 1 static wrapped text frame (no scrolling needed!)
     assert im.n_frames == 2
+
+
+def test_text_card_duration_always_totals_target_ms():
+    from wiim_art.render import _render_text_frames, TARGET_TEXT_DURATION_MS
+    # Track with short scroll (e.g. 13 frames)
+    t = Track("One Big Holiday", "My Morning Jacket", "It Still Moves", None, "Network", True, True, 0, 0, None)
+    frames, durs = _render_text_frames(t)
+    assert abs(sum(durs) - TARGET_TEXT_DURATION_MS) < 500

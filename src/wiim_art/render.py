@@ -96,15 +96,13 @@ def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, base_step: int
         return [start_x]
     min_x = start_x - (text_w - max_w)
     distance = start_x - min_x
-    # Ensure scrolling finishes in at most MAX_SCROLL_FRAMES steps
     step = max(base_step, (distance + MAX_SCROLL_FRAMES - 1) // MAX_SCROLL_FRAMES)
     steps = []
     x = start_x
     while x > min_x:
         x = max(min_x, x - step)
         steps.append(x)
-    hold_count = max(4, int(len(steps) * HOLD_RATIO))
-    return ([start_x] * hold_count) + steps + ([min_x] * hold_count)
+    return [start_x] + steps
 
 
 def _split_title(title: str, font: ImageFont.ImageFont, max_w: int = WIDTH - 4) -> list[str]:
@@ -195,8 +193,24 @@ def _render_text_frames(track) -> tuple[list[Image.Image], list[int]]:
         # Static text card - held for full duration with 0 scrolling
         durations = [TARGET_TEXT_DURATION_MS]
     else:
-        frame_dur = max(MIN_FRAME_DURATION_MS, min(MAX_FRAME_DURATION_MS, TARGET_TEXT_DURATION_MS // total_frames))
-        durations = [frame_dur] * total_frames
+        # Scrolling frames should move at a smooth readable speed (e.g. 180-220ms per step)
+        step_dur = 200
+        # Determine how many frames are scrolling steps vs static holds
+        # The remaining time needed to reach TARGET_TEXT_DURATION_MS is distributed to the initial and final holds
+        scroll_steps_count = sum(1 for i in range(1, total_frames) if title_offsets[i] != title_offsets[i - 1] or sub_offsets[i] != sub_offsets[i - 1])
+        scrolling_time_ms = scroll_steps_count * step_dur
+        remaining_hold_ms = max(1000, TARGET_TEXT_DURATION_MS - scrolling_time_ms)
+        start_hold_ms = remaining_hold_ms // 2
+        end_hold_ms = remaining_hold_ms - start_hold_ms
+
+        durations = []
+        for i in range(total_frames):
+            if i == 0:
+                durations.append(start_hold_ms)
+            elif i == total_frames - 1:
+                durations.append(end_hold_ms)
+            else:
+                durations.append(step_dur)
 
     return frames, durations
 
