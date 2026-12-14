@@ -93,6 +93,89 @@ Stop and remove the agent:
 make uninstall-agent
 ```
 
+## Run it continuously (Raspberry Pi / Linux systemd)
+
+The bridge itself is portable (it only talks to the WiiM over LAN and the TidByt API
+over HTTPS). On a Raspberry Pi or other always-on Linux host, run it as a `systemd`
+service.
+
+> **Clock note:** the clock renders local system time. Make sure the host timezone is
+> set correctly (`timedatectl`), or set `Environment=TZ=Your/Timezone` in the service.
+> An always-on host avoids the clock lag that can happen when a sleeping Mac misses
+> minute updates.
+
+Install dependencies. On Debian/Raspberry Pi OS, using the system Pillow package avoids
+slow source builds on low-RAM armv7l devices:
+
+```sh
+sudo apt update
+sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
+git clone https://github.com/zagers/album-art.git ~/wiimart
+cd ~/wiimart
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install requests
+.venv/bin/pip install --no-deps .
+```
+
+Create `/home/<user>/wiimart/.env` (mode `0600`) with the same values as above, then
+test:
+
+```sh
+chmod 600 .env
+.venv/bin/wiimart --dry-run --preview /tmp/wiimart-preview.webp
+.venv/bin/wiimart --once
+```
+
+Create `/etc/systemd/system/wiimart.service` (adjust `User` and paths):
+
+```ini
+[Unit]
+Description=WiiM album art -> TidByt bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<user>
+WorkingDirectory=/home/<user>/wiimart
+ExecStart=/home/<user>/wiimart/.venv/bin/wiimart
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+# Optional: keep the clock local without changing the system timezone
+# Environment=TZ=America/New_York
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and check it:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now wiimart
+sudo systemctl status wiimart --no-pager
+journalctl -u wiimart -f
+```
+
+After updating code:
+
+```sh
+cd ~/wiimart
+git pull
+.venv/bin/pip install --no-deps .
+sudo systemctl restart wiimart
+```
+
+If you move the bridge from the Mac to a Pi, disable the Mac LaunchAgent to avoid
+double-pushing:
+
+```sh
+launchctl bootout gui/$(id -u)/com.wiimart 2>/dev/null || true
+rm -f ~/Library/LaunchAgents/com.wiimart.plist
+```
+
 ## Pin the display
 
 The first push creates an installation called `wiimart`. In the TidByt phone
