@@ -52,3 +52,32 @@ def test_debounces_track_change_for_late_art():
     b._wiim.track = _track("B")
     assert b.tick(now=1.0) is False  # waiting for art
     assert b.tick(now=3.0) is True
+
+
+def test_refreshes_progress_bar_periodically():
+    tid = FakeTidbyt()
+    track = _track("A")
+    track = Track(
+        title="A",
+        artist="B",
+        album="C",
+        art_url=None,
+        source="Spotify",
+        is_playing=True,
+        is_live=False,
+        position=0,
+        duration=200,
+        track_id=None,
+    )
+    b = Bridge(
+        FakeWiim(track),
+        tid,
+        None,
+        renderer=lambda t, c: f"{t.position}".encode(),
+    )
+    assert b.tick(now=0) is True
+    assert b.tick(now=10) is False
+    b._wiim.track = Track(**{**track.__dict__, "position": 40})
+    assert b.tick(now=29) is False
+    assert b.tick(now=31) is True
+    assert tid.pushed[-1] == b"40"

@@ -13,6 +13,7 @@ from .wiim import Track, WiimClient
 
 LOG = logging.getLogger("wiim_art")
 DEBOUNCE_SECONDS = 1.5
+PROGRESS_REFRESH_SECONDS = 30.0
 BACKOFF_SECONDS = (5.0, 10.0, 30.0)
 
 
@@ -101,7 +102,14 @@ class Bridge:
         pending = self._pending_key == key
         changed = key != self._last_key
         if not changed and not pending:
-            return False
+            progress_due = (
+                track.is_playing
+                and track.duration > 0
+                and self._last_push_at is not None
+                and now - self._last_push_at >= PROGRESS_REFRESH_SECONDS
+            )
+            if not progress_due:
+                return False
 
         elapsed = (
             now - self._last_push_at if self._last_push_at is not None else None

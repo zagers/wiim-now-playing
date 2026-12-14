@@ -117,7 +117,8 @@ No code changes are needed.
 ## How it behaves
 
 - **Playing:** 32×32 cover on the left; title, artist, and album on the right.
-  Live radio shows a `LIVE` badge; tracks show a progress bar.
+  Live radio shows a `LIVE` badge; tracks show a progress bar that refreshes
+  every 30 seconds.
 - **Paused:** dimmed cover with a pause glyph and `PAUSED`.
 - **Stopped:** a clock, updated once per minute.
 - **No metadata** (Bluetooth, line-in, optical): a `PLAYING VIA <source>` tile.
