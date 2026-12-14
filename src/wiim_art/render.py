@@ -85,12 +85,6 @@ def draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x
         draw.arc((x + 1, y + 1, x + 6, y + 4), 200, 340, fill="#000000", width=1)
         draw.arc((x + 2, y + 2, x + 5, y + 5), 200, 340, fill="#000000", width=1)
         draw.arc((x + 2, y + 3, x + 4, y + 6), 200, 340, fill="#000000", width=1)
-    elif is_live or "radio" in src:
-        # Broadcast tower in amber (#FFB347)
-        draw.line((x + 3, y + 3, x + 3, y + 7), fill=ACCENT)
-        draw.point((x + 3, y + 2), fill="#FFFFFF")
-        draw.arc((x + 1, y, x + 5, y + 4), 210, 330, fill=ACCENT)
-        draw.arc((x, y - 1, x + 6, y + 5), 210, 330, fill=ACCENT)
     elif "bluetooth" in src:
         # Bluetooth rune in blue (#3399FF)
         blue = "#3399FF"
@@ -99,6 +93,12 @@ def draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x
         draw.line((x + 6, y + 3, x + 1, y + 6), fill=blue)
         draw.line((x + 3, y + 7, x + 6, y + 4), fill=blue)
         draw.line((x + 6, y + 4, x + 1, y + 1), fill=blue)
+    elif is_live or "radio" in src:
+        # Broadcast tower in amber (#FFB347)
+        draw.line((x + 3, y + 3, x + 3, y + 7), fill=ACCENT)
+        draw.point((x + 3, y + 2), fill="#FFFFFF")
+        draw.arc((x + 1, y, x + 5, y + 4), 210, 330, fill=ACCENT)
+        draw.arc((x, y - 1, x + 6, y + 5), 210, 330, fill=ACCENT)
     else:
         # Generic track dot in teal (#2BD9C3)
         draw.ellipse((x + 2, y + 2, x + 5, y + 5), fill=TEAL)
@@ -114,18 +114,20 @@ def _render_art_cards(track, cover: bytes | None) -> tuple[list[Image.Image], li
         draw.rectangle((34, 9, 37, 23), fill=TEXT)
         return [card], [ART_DURATION_MS]
 
-    # Generate 4-frame ambient audio pulse across bottom 2 rows (y=30..31)
+    # Generate 10-frame ambient audio pulse across bottom 2 rows (y=30..31)
     frames: list[Image.Image] = []
-    pulse_dur = ART_DURATION_MS // 4  # 1250ms per step
-    durations = [pulse_dur] * 4
+    pulse_dur = ART_DURATION_MS // 10  # 500ms per step for a smoother wave
+    durations = [pulse_dur] * 10
 
-    for frame_idx in range(4):
+    for frame_idx in range(10):
         card = base.copy()
         draw = ImageDraw.Draw(card)
         # Draw source badge
         draw_source_badge(draw, track.source, track.is_live, x=54, y=2)
+        # Dark baseline on bottom rows so wave troughs don't let light art bleed through
+        draw.rectangle((0, 30, WIDTH - 1, 31), fill="#05080C")
         # Ambient wave
-        phase = frame_idx * (math.pi / 2)
+        phase = frame_idx * (2 * math.pi / 10)
         for px in range(WIDTH):
             val = (math.sin(px * 0.25 + phase) + 1) / 2.0  # 0.0 to 1.0
             if val > 0.6:

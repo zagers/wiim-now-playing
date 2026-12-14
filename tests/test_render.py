@@ -91,8 +91,8 @@ def test_render_short_static_text_card_has_target_duration():
     data = render(track, None)
     im = Image.open(BytesIO(data))
     assert getattr(im, "is_animated", False) is True
-    # 4 art pulse frames + 1 static text frame = 5 frames
-    assert im.n_frames == 5
+    # 10 art pulse frames + 1 static text frame = 11 frames
+    assert im.n_frames == 11
 
 
 def test_render_webp_is_lossless_without_near_bg_artifacts():
@@ -135,8 +135,8 @@ def test_render_multi_line_title_stays_static_when_wrapped():
     )
     data = render(track, None)
     im = Image.open(BytesIO(data))
-    # 4 art pulse frames + 1 static wrapped text frame (no scrolling needed!) = 5 frames
-    assert im.n_frames == 5
+    # 10 art pulse frames + 1 static wrapped text frame (no scrolling needed!) = 11 frames
+    assert im.n_frames == 11
 
 
 def test_text_card_duration_always_totals_target_ms():
@@ -184,3 +184,15 @@ def test_source_badges_drawn_on_art_card():
     # Spotify badge draws green pixels (#1ED760)
     has_green = any(im.getpixel((x, y)) == (30, 215, 96) for x in range(54, 62) for y in range(2, 10))
     assert has_green
+
+
+def test_draw_source_badge_prioritizes_bluetooth_over_is_live():
+    from wiim_art.render import draw_source_badge
+    im = Image.new("RGB", (64, 32), (0, 0, 0))
+    draw = ImageDraw.Draw(im)
+    # Even if is_live is True (which Bluetooth streams report due to duration=0),
+    # the badge should be the blue Bluetooth rune (#3399FF), NOT the amber radio tower (#FFB347).
+    draw_source_badge(draw, "Bluetooth", is_live=True, x=54, y=2)
+    has_blue = any(im.getpixel((x, y)) == (51, 153, 255) for x in range(54, 62) for y in range(2, 10))
+    has_amber = any(im.getpixel((x, y)) == (255, 179, 71) for x in range(54, 62) for y in range(2, 10))
+    assert has_blue and not has_amber
