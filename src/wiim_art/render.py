@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 WIDTH, HEIGHT = 64, 32
 BG = "#081018"
 TEXT = "#E8F0F2"
-MUTED = "#7B8C93"
+MUTED = "#B8C8CC"
 ACCENT = "#FFB347"
 TEAL = "#2BD9C3"
 
@@ -250,7 +250,7 @@ def render_idle(now: datetime) -> bytes:
     draw.text(
         ((WIDTH - d_width) // 2, 21),
         date_text,
-        fill="#98AAB0",
+        fill=MUTED,
         font=date_font,
     )
     return _png(canvas)
