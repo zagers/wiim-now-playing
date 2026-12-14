@@ -112,15 +112,14 @@ No code changes are needed.
 
 ## How it behaves
 
-- **Playing:** Alternates between a full-bleed 64×32 album art card (~5s) and a
+- **Playing:** Alternates between a clean, full-bleed 64×32 album art card (~5s) and a
   full-width text card (~12s) with a 10px title (automatically word-wrapped into 2 static
   lines if needed, or smoothly scrolling if very long) and a bright secondary line with the
-  artist/album. The art card features an active 2px ambient audio pulse wave along rows 30–31
-  and dedicated pixel-art source badges (Spotify green arcs, radio broadcast tower, Bluetooth rune).
+  artist/album.
 - **Album Color Wash:** The text card background automatically tints to a deep, moody dark wash
   extracted from the album's dominant hue, maintaining high contrast with the bright text.
 - **Paused:** For the first 60 seconds of pause, the art card dims 50% with centered pause
-  bars (wave goes flat) and the text card displays `PAUSED`. After 1 minute of silence, it automatically
+  bars and the text card displays `PAUSED`. After 1 minute of silence, it automatically
   transitions to the clock.
 - **Clock / Idle:** When stopped or paused for over 1 minute, displays a full-screen 12-hour
   clock (`HH:MM`) and date (`DAY MON DD`), updating once per minute on the minute.

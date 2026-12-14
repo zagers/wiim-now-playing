@@ -77,67 +77,15 @@ def _cover_image(cover: bytes | None) -> Image.Image:
     return _placeholder_cover()
 
 
-def draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x: int = 54, y: int = 2) -> None:
-    src = str(source or "").lower()
-    if "spotify" in src:
-        # Spotify green circle (#1ED760) with sound arcs
-        draw.ellipse((x, y, x + 7, y + 7), fill="#1ED760")
-        draw.arc((x + 1, y + 1, x + 6, y + 4), 200, 340, fill="#000000", width=1)
-        draw.arc((x + 2, y + 2, x + 5, y + 5), 200, 340, fill="#000000", width=1)
-        draw.arc((x + 2, y + 3, x + 4, y + 6), 200, 340, fill="#000000", width=1)
-    elif "bluetooth" in src:
-        # Bluetooth rune in blue (#3399FF)
-        blue = "#3399FF"
-        draw.line((x + 3, y, x + 3, y + 7), fill=blue)
-        draw.line((x + 3, y, x + 6, y + 3), fill=blue)
-        draw.line((x + 6, y + 3, x + 1, y + 6), fill=blue)
-        draw.line((x + 3, y + 7, x + 6, y + 4), fill=blue)
-        draw.line((x + 6, y + 4, x + 1, y + 1), fill=blue)
-    elif is_live or "radio" in src:
-        # Broadcast tower in amber (#FFB347)
-        draw.line((x + 3, y + 3, x + 3, y + 7), fill=ACCENT)
-        draw.point((x + 3, y + 2), fill="#FFFFFF")
-        draw.arc((x + 1, y, x + 5, y + 4), 210, 330, fill=ACCENT)
-        draw.arc((x, y - 1, x + 6, y + 5), 210, 330, fill=ACCENT)
-    else:
-        # Generic track dot in teal (#2BD9C3)
-        draw.ellipse((x + 2, y + 2, x + 5, y + 5), fill=TEAL)
-
-
 def _render_art_cards(track, cover: bytes | None) -> tuple[list[Image.Image], list[int]]:
-    base = _cover_image(cover)
+    card = _cover_image(cover)
     if not track.is_playing:
-        card = Image.blend(base, Image.new("RGB", base.size, BG), 0.5)
+        card = Image.blend(card, Image.new("RGB", card.size, BG), 0.5)
         draw = ImageDraw.Draw(card)
         # centered pause glyph
         draw.rectangle((26, 9, 29, 23), fill=TEXT)
         draw.rectangle((34, 9, 37, 23), fill=TEXT)
-        return [card], [ART_DURATION_MS]
-
-    # Generate 10-frame ambient audio pulse across bottom 2 rows (y=30..31)
-    frames: list[Image.Image] = []
-    pulse_dur = ART_DURATION_MS // 10  # 500ms per step for a smoother wave
-    durations = [pulse_dur] * 10
-
-    for frame_idx in range(10):
-        card = base.copy()
-        draw = ImageDraw.Draw(card)
-        # Draw source badge
-        draw_source_badge(draw, track.source, track.is_live, x=54, y=2)
-        # Dark baseline on bottom rows so wave troughs don't let light art bleed through
-        draw.rectangle((0, 30, WIDTH - 1, 31), fill="#05080C")
-        # Ambient wave
-        phase = frame_idx * (2 * math.pi / 10)
-        for px in range(WIDTH):
-            val = (math.sin(px * 0.25 + phase) + 1) / 2.0  # 0.0 to 1.0
-            if val > 0.6:
-                draw.point((px, 30), fill=ACCENT)
-                draw.point((px, 31), fill="#C08530")
-            elif val > 0.2:
-                draw.point((px, 31), fill="#805520")
-        frames.append(card)
-
-    return frames, durations
+    return [card], [ART_DURATION_MS]
 
 
 def _generate_scroll_offsets(text_w: int, max_w: int = WIDTH - 4, base_step: int = 3) -> list[int]:
