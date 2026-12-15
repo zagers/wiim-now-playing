@@ -35,3 +35,52 @@ def test_parse_status_detects_pause_and_progress():
     assert track.is_live is False
     assert track.position == 30 and track.duration == 200
     assert track.source == "Spotify"
+
+
+def test_parse_status_decodes_hex_metadata_fields():
+    status = {
+        "status": "play",
+        "mode": "10",
+        "curpos": "1234",
+        "totlen": "0",
+        "Title": "506C75732074C3B474",  # Plus tôt
+        "Artist": "416C6578616E64726120537472C3A96C69736B69",  # Alexandra Stréliski
+        "Album": "416E6F7468657220476C6F7279",  # Another Glory
+    }
+    track = parse_status(status, {})
+    assert track.title == "Plus tôt"
+    assert track.artist == "Alexandra Stréliski"
+    assert track.album == "Another Glory"
+
+
+def test_parse_meta_uses_status_hex_metadata_when_meta_empty():
+    status = {
+        "status": "play",
+        "mode": "10",
+        "curpos": "1234",
+        "totlen": "0",
+        "Title": "506C75732074C3B474",
+        "Artist": "416C6578616E64726120537472C3A96C69736B69",
+        "Album": "416E6F7468657220476C6F7279",
+    }
+    track = parse_meta({"metaData": {}}, status=status)
+    assert track is not None
+    assert track.title == "Plus tôt"
+    assert track.artist == "Alexandra Stréliski"
+    assert track.album == "Another Glory"
+    assert track.is_playing is True
+    assert track.is_live is True
+
+
+def test_parse_status_ignores_non_hex_metadata_fields():
+    status = {
+        "status": "play",
+        "mode": "10",
+        "curpos": "0",
+        "totlen": "0",
+        "Title": "un_known",
+        "Artist": "not-hex!",
+    }
+    track = parse_status(status, {})
+    assert track.title == ""
+    assert track.artist == ""

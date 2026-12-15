@@ -77,6 +77,43 @@ def _art_url(meta: dict[str, object]) -> str | None:
     return value.strip()
 
 
+def _decode_hex_text(value: object) -> str:
+    """Decode WiiM hex-encoded metadata fields from getPlayerStatus.
+
+    Some firmware/source combinations return Title/Artist/Album as hex-encoded
+    UTF-8 bytes (e.g. "506C75732074C3B474" -> "Plus tôt"). Return an empty
+    string when the value is missing or not valid hex-encoded UTF-8 text.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) % 2 != 0:
+        return ""
+    # Quick reject for obvious non-hex sentinel values like "un_known".
+    if any(ch not in "0123456789abcdefABCDEF" for ch in text):
+        return ""
+    try:
+        decoded = bytes.fromhex(text).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    # Reject control characters; allow normal printable/whitespace text.
+    if any(ch.isalpha() for ch in decoded) is False and any(ch.isdigit() for ch in decoded) is False:
+        # allow symbols-only strings only if they contain visible non-control chars
+        if not decoded.strip():
+            return ""
+    if any(ord(ch) < 32 and ch not in "\t\n\r" for ch in decoded):
+        return ""
+    return decoded.strip()
+
+
+def _status_text(status: dict[str, object], *keys: str) -> str:
+    for key in keys:
+        value = _decode_hex_text(status.get(key))
+        if value:
+            return value
+    return ""
+
+
 def parse_status(
     status: dict[str, object] | None, meta: dict[str, object] | None
 ) -> Track:
@@ -86,9 +123,12 @@ def parse_status(
     position = _as_int(status.get("curpos"))
     state = str(status.get("status") or "").lower()
     return Track(
-        title=str(md.get("title") or ""),
-        artist=str(md.get("artist") or ""),
-        album=str(md.get("album") or ""),
+        title=str(md.get("title") or "").strip()
+        or _status_text(status, "Title", "title"),
+        artist=str(md.get("artist") or "").strip()
+        or _status_text(status, "Artist", "artist"),
+        album=str(md.get("album") or "").strip()
+        or _status_text(status, "Album", "album"),
         art_url=_art_url(md),
         source=source_for_mode(status.get("mode")),
         is_playing=state in ("play", "loading"),
@@ -103,14 +143,14 @@ def parse_meta(
     meta: dict[str, object] | None, status: dict[str, object] | None = None
 ) -> Track | None:
     md = _metadata(meta)
-    if not any(str(md.get(key) or "").strip() for key in ("title", "artist", "album")):
-        return None
-    return replace(
-        parse_status(status, md),
-        title=str(md.get("title") or "").strip(),
-        artist=str(md.get("artist") or "").strip(),
-        album=str(md.get("album") or "").strip(),
+    track = parse_status(status, md)
+    has_meta_text = any(
+        str(md.get(key) or "").strip() for key in ("title", "artist", "album")
     )
+    has_any_text = any((track.title, track.artist, track.album))
+    if not has_meta_text and not has_any_text:
+        return None
+    return track
 
 
 def empty_track(source: str | None) -> Track:
