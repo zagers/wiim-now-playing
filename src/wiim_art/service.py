@@ -61,6 +61,7 @@ class Bridge:
         renderer=render,
         clock=time.monotonic,
         clock_style: str = "basic",
+        vinyl=None,
     ) -> None:
         self._wiim = wiim
         self._tidbyt = tidbyt
@@ -68,6 +69,7 @@ class Bridge:
         self._renderer = renderer
         self._clock = clock
         self.clock_style = clock_style
+        self._vinyl = vinyl
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -208,6 +210,10 @@ class Bridge:
         now = self._clock() if now is None else now
         if now < self._backoff_until:
             return False
+        override = self._vinyl.get() if self._vinyl is not None else None
+        if override is not None:
+            self._paused_since = None
+            return self._tick_track(override, now)
         try:
             track = self._wiim.get_state()
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive

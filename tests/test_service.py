@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
 from wiim_art.service import Bridge, cover_for, cover_key
+from wiim_art.vinyl import VinylOverride
 from wiim_art.wiim import Track, WiimError
 
 
@@ -117,6 +118,44 @@ def test_idle_has_grace_period_then_clock():
     assert b.tick(now=10.0) is False
     assert b.tick(now=40.0) is True
     assert tid.pushed[-1] == b"idle"
+
+def test_vinyl_override_pushes_and_skips_wiim():
+    tid = FakeTidbyt()
+    wiim = FakeWiim(_track("WiiM"))
+    vinyl = VinylOverride()
+    vinyl.set(Track("Nevermind", "Nirvana", "Nevermind", None, "Vinyl", True, True, 0, 0, "discogs:1"))
+    b = Bridge(
+        wiim,
+        tid,
+        None,
+        renderer=lambda t, c: f"{t.source}:{t.title}".encode(),
+        vinyl=vinyl,
+    )
+    assert b.tick(now=0) is True
+    assert tid.pushed[-1] == b"Vinyl:Nevermind"
+    # still shows vinyl, not WiiM
+    assert b.tick(now=2) is False
+
+
+def test_cleared_vinyl_override_falls_back_to_idle_clock():
+    tid = FakeTidbyt()
+    wiim = FakeWiim(None)
+    vinyl = VinylOverride()
+    vinyl.set(Track("Nevermind", "Nirvana", "Nevermind", None, "Vinyl", True, True, 0, 0, "discogs:1"))
+    b = Bridge(
+        wiim,
+        tid,
+        None,
+        renderer=lambda t, c: b"idle" if t is None else b"vinyl",
+        vinyl=vinyl,
+    )
+    assert b.tick(now=0) is True
+    assert tid.pushed[-1] == b"vinyl"
+    vinyl.clear()
+    assert b.tick(now=10.0) is False  # idle grace
+    assert b.tick(now=40.0) is True
+    assert tid.pushed[-1] == b"idle"
+
 
 
 def test_skips_identical_frames_on_change():
