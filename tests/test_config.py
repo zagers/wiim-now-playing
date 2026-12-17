@@ -11,6 +11,11 @@ KEYS = (
     "TIDBYT_INSTALLATION_ID",
     "POLL_SECONDS",
     "CLOCK_STYLE",
+    "DISCOGS_TOKEN",
+    "DISCOGS_USERNAME",
+    "VINYL_BIND",
+    "VINYL_PORT",
+    "VINYL_TOKEN",
 )
 
 
@@ -78,4 +83,36 @@ def test_config_clock_style_defaults_and_normalizes(tmp_path: Path):
         "CLOCK_STYLE=weird\n"
     )
     assert Config.load(env).clock_style == "basic"
+
+def test_config_loads_discogs_and_vinyl_settings(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "DISCOGS_TOKEN=discogs-token\n"
+        "DISCOGS_USERNAME=myuser\n"
+        "VINYL_BIND=0.0.0.0\n"
+        "VINYL_PORT=8787\n"
+        "VINYL_TOKEN=secret\n"
+    )
+    config = Config.load(env)
+    assert config.discogs_token == "discogs-token"
+    assert config.discogs_username == "myuser"
+    assert config.vinyl_bind == "0.0.0.0"
+    assert config.vinyl_port == 8787
+    assert config.vinyl_token == "secret"
+
+
+def test_config_vinyl_defaults_when_unset(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+    )
+    config = Config.load(env)
+    assert config.discogs_token is None
+    assert config.discogs_username is None
+    assert config.vinyl_bind == "127.0.0.1"
+    assert config.vinyl_port is None
+    assert config.vinyl_token is None
 

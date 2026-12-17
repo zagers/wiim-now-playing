@@ -37,6 +37,11 @@ class Config:
     tidbyt_installation_id: str = DEFAULT_INSTALLATION_ID
     poll_seconds: float = DEFAULT_POLL_SECONDS
     clock_style: str = DEFAULT_CLOCK_STYLE
+    discogs_token: str | None = None
+    discogs_username: str | None = None
+    vinyl_bind: str = "127.0.0.1"
+    vinyl_port: int | None = None
+    vinyl_token: str | None = None
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
@@ -61,6 +66,21 @@ class Config:
         if clock_style not in CLOCK_STYLES:
             clock_style = DEFAULT_CLOCK_STYLE
 
+        vinyl_port: int | None = None
+        raw_port = (values.get("VINYL_PORT") or "").strip()
+        if raw_port:
+            try:
+                parsed_port = int(raw_port)
+            except ValueError:
+                parsed_port = 0
+            if 1 <= parsed_port <= 65535:
+                vinyl_port = parsed_port
+
+        discogs_token = (values.get("DISCOGS_TOKEN") or "").strip() or None
+        discogs_username = (values.get("DISCOGS_USERNAME") or "").strip() or None
+        vinyl_bind = (values.get("VINYL_BIND") or "127.0.0.1").strip() or "127.0.0.1"
+        vinyl_token = (values.get("VINYL_TOKEN") or "").strip() or None
+
         return cls(
             wiim_host=values.get("WIIM_HOST") or DEFAULT_WIIM_HOST,
             tidbyt_device_id=values["TIDBYT_DEVICE_ID"],
@@ -70,4 +90,9 @@ class Config:
             ),
             poll_seconds=max(2.0, poll_seconds),
             clock_style=clock_style,
+            discogs_token=discogs_token,
+            discogs_username=discogs_username,
+            vinyl_bind=vinyl_bind,
+            vinyl_port=vinyl_port,
+            vinyl_token=vinyl_token,
         )
