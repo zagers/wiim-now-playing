@@ -335,9 +335,97 @@ def _render_flip_clock(now: datetime) -> bytes:
     return _png(canvas)
 
 
+def _draw_nixie_tube(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, h: int, digit: str, font: ImageFont.ImageFont) -> None:
+    # dark glass tube with warm glow
+    glass = (34, 16, 14)
+    glass_top = (52, 22, 18)
+    border = (150, 72, 56)
+    # tube body (leave bottom rows for a visible base/plug)
+    draw.rectangle((x, y + 1, x + w - 1, y + h - 3), fill=glass, outline=border)
+    draw.rectangle((x + 1, y + 2, x + w - 2, y + h // 2), fill=glass_top)
+    # subtle top highlight to define glass edge
+    draw.line((x + 2, y + 1, x + w - 3, y + 1), fill=(185, 95, 75))
+    # rounded-ish top corners
+    draw.point((x, y + 1), fill=(7, 6, 5))
+    draw.point((x + w - 1, y + 1), fill=(7, 6, 5))
+    draw.point((x, y + h - 3), fill=(7, 6, 5))
+    draw.point((x + w - 1, y + h - 3), fill=(7, 6, 5))
+
+    # visible base/plug so tubes read clearly from across the room
+    base_top = y + h - 2
+    base_bottom = y + h
+    draw.rectangle((x + 1, base_top, x + w - 2, base_bottom), fill=(58, 48, 40), outline=(100, 84, 66))
+    draw.line((x + 2, base_top, x + w - 3, base_top), fill=(130, 112, 90))
+    # two pins
+    for px in (x + 3, x + w - 4):
+        draw.line((px, base_bottom - 1, px, base_bottom), fill=(190, 170, 140))
+
+    inner_top = y + 2
+    inner_bottom = y + h - 4
+    inner_h = inner_bottom - inner_top + 1
+    cx = x + w / 2
+    cy = inner_top + inner_h / 2
+
+    # deep red nixie glow
+    glow = (120, 18, 12)
+    mid = (235, 55, 28)
+    hot = (255, 120, 80)
+    for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        draw.text((cx + ox, cy + oy), digit, fill=glow, font=font, anchor="mm")
+    draw.text((cx, cy), digit, fill=mid, font=font, anchor="mm")
+    # hot core highlight
+    draw.text((cx, cy), digit, fill=hot, font=font, anchor="mm")
+
+
+def _render_nixie_clock(now: datetime) -> bytes:
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (10, 8, 7))
+    draw = ImageDraw.Draw(canvas)
+
+    # 12-hour with leading zero for nixie display
+    hour = now.strftime("%I")  # "01"-"12"
+    minute = now.strftime("%M")
+    date_text = now.strftime("%a %b %d").upper()
+    digits = [hour[0], hour[1], minute[0], minute[1]]
+
+    # layout: 4 tubes + colon gap (wider tubes so digits don't look cramped/left-biased)
+    tube_w, tube_h = 13, 21
+    gap = 1
+    colon_w = 3
+    total_w = tube_w * 4 + gap * 3 + colon_w
+    x0 = (WIDTH - total_w) // 2
+    y = 0
+    font = _font(13)
+
+    positions = [
+        x0,
+        x0 + tube_w + gap,
+        x0 + tube_w * 2 + gap * 2 + colon_w,
+        x0 + tube_w * 3 + gap * 3 + colon_w,
+    ]
+    for digit, x in zip(digits, positions):
+        _draw_nixie_tube(draw, x, y, tube_w, tube_h, digit, font)
+
+    # colon dots (glowing red)
+    cx = x0 + tube_w * 2 + gap + colon_w // 2
+    for cy in (y + 7, y + 13):
+        draw.rectangle((cx - 1, cy - 1, cx + 1, cy + 1), fill=(120, 18, 12))
+        draw.point((cx, cy), fill=(255, 90, 55))
+
+    date_font = _font(8)
+    d_width = int(date_font.getlength(date_text))
+    dx = (WIDTH - d_width) // 2
+    dy = 23
+    for ox in (0, 1):
+        draw.text((dx + ox, dy), date_text, fill=(244, 236, 228), font=date_font)
+    return _png(canvas)
+
+
 def render_idle(now: datetime, clock_style: str = "basic") -> bytes:
-    if str(clock_style).lower() == "flip":
+    style = str(clock_style).lower()
+    if style == "flip":
         return _render_flip_clock(now)
+    if style == "nixie":
+        return _render_nixie_clock(now)
     return _render_basic_clock(now)
 
 

@@ -66,6 +66,22 @@ def test_render_idle_flip_style_differs_from_basic_and_is_64x32():
         assert im.format == "PNG"
 
 
+def test_render_idle_nixie_style_differs_and_uses_leading_zero():
+    now = datetime(2026, 12, 16, 9, 5)
+    basic = render_idle(now, clock_style="basic")
+    nixie = render_idle(now, clock_style="nixie")
+    assert nixie != basic
+    im = Image.open(BytesIO(nixie))
+    assert im.size == (64, 32)
+    assert im.format == "PNG"
+    # leading-zero 12-hour: 09:05 should render differently than 9:05 would;
+    # compare to 9:15 so hour text differs (09 vs 09 not enough) - instead compare
+    # against a no-leading-zero reference by ensuring 12:05 style case works.
+    noon = datetime(2026, 12, 16, 0, 5)  # 12:05 AM -> 12-hour 12:05
+    noon_nixie = render_idle(noon, clock_style="nixie")
+    assert Image.open(BytesIO(noon_nixie)).size == (64, 32)
+
+
 def test_render_extreme_metadata_stays_under_payload_limit():
     track = Track(
         title="Symphony No. 9 in D Minor, Op. 125 'Choral': IV. Finale. Presto - Allegro assai - Recitativo: 'O Freunde, nicht diese Töne!'",

@@ -68,6 +68,13 @@ def test_config_clock_style_defaults_and_normalizes(tmp_path: Path):
     env.write_text(
         "TIDBYT_DEVICE_ID=test-device\n"
         "TIDBYT_API_TOKEN=test-token\n"
+        "CLOCK_STYLE=nixie\n"
+    )
+    assert Config.load(env).clock_style == "nixie"
+
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
         "CLOCK_STYLE=weird\n"
     )
     assert Config.load(env).clock_style == "basic"

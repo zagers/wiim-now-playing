@@ -9,7 +9,7 @@ DEFAULT_WIIM_HOST = "wiim.local"
 DEFAULT_INSTALLATION_ID = "wiimart"
 DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_CLOCK_STYLE = "basic"
-CLOCK_STYLES = {"basic", "flip"}
+CLOCK_STYLES = {"basic", "flip", "nixie"}
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
