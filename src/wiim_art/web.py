@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from .discogs import DiscogsClient, DiscogsError
+from .vinyl import VinylOverride
+
+
+INDEX_HTML = """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiiMart Vinyl</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 16px; background:#111; color:#eee; }
+  h1 { margin: 0 0 12px; font-size: 22px; }
+  .row { display:flex; gap:8px; margin-bottom:12px; }
+  input { flex:1; font-size:18px; padding:10px; border-radius:8px; border:1px solid #444; background:#1b1b1b; color:#eee; }
+  button { font-size:16px; padding:10px 14px; border-radius:8px; border:0; background:#2bd9c3; color:#111; font-weight:600; }
+  button.secondary { background:#444; color:#eee; }
+  .card { display:flex; gap:10px; align-items:center; padding:10px; background:#1b1b1b; border-radius:10px; margin-bottom:8px; }
+  .meta { flex:1; min-width:0; }
+  .title { font-weight:700; }
+  .artist { color:#bbb; font-size:14px; }
+  img { width:56px; height:56px; object-fit:cover; border-radius:6px; background:#333; }
+  #status { margin-bottom:12px; color:#bbb; }
+  .small { color:#888; font-size:12px; margin-top:16px; word-break:break-all; }
+</style>
+<h1>Now Spinning</h1>
+<div id="status">Loading...</div>
+<div class="row">
+  <input id="q" placeholder="Search your Discogs collection" autocomplete="off">
+  <button id="search">Search</button>
+</div>
+<div class="row">
+  <button id="clear" class="secondary">Clear / Back to WiiM</button>
+</div>
+<div id="results"></div>
+<div class="small">Tip: NFC tag URL format: <code>/play?release_id=&lt;id&gt;&amp;t=&lt;token&gt;</code></div>
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+function withToken(path) {
+  if (!token) return path;
+  const u = new URL(path, location.origin);
+  u.searchParams.set('t', token);
+  return u.pathname + u.search;
+}
+async function refreshStatus() {
+  const r = await fetch('/api/status');
+  const s = await r.json();
+  document.getElementById('status').textContent = s.active
+    ? `On TidByt: ${s.artist} — ${s.title} (${s.release_id || ''})`
+    : 'No vinyl selected. Showing WiiM/clock.';
+}
+async function search() {
+  const q = document.getElementById('q').value.trim();
+  const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+  const data = await r.json();
+  const root = document.getElementById('results');
+  root.innerHTML = '';
+  for (const item of (data.results || [])) {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `
+      <img src="${item.thumb || ''}" alt="">
+      <div class="meta">
+        <div class="title"></div>
+        <div class="artist"></div>
+      </div>
+      <button>Show</button>`;
+    el.querySelector('.title').textContent = item.title || '';
+    el.querySelector('.artist').textContent = `${item.artist || ''} ${item.year || ''}`.trim();
+    el.querySelector('button').onclick = async () => {
+      await fetch(withToken('/api/play'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body: JSON.stringify({release_id: item.release_id})});
+      refreshStatus();
+    };
+    root.appendChild(el);
+  }
+}
+document.getElementById('search').onclick = search;
+document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+document.getElementById('clear').onclick = async () => { await fetch(withToken('/api/clear'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
+refreshStatus();
+</script>
+"""
+
+
+class VinylWebServer:
+    def __init__(
+        self,
+        vinyl: VinylOverride,
+        discogs: DiscogsClient | None,
+        bind: str = "127.0.0.1",
+        port: int = 0,
+        token: str | None = None,
+    ) -> None:
+        self.vinyl = vinyl
+        self.discogs = discogs
+        self.bind = bind
+        self._token = token or None
+        self._server = ThreadingHTTPServer((bind, port), self._make_handler())
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        return int(self._server.server_address[1])
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2)
+
+    def _authorized(self, handler: BaseHTTPRequestHandler, query: dict[str, list[str]]) -> bool:
+        if not self._token:
+            return True
+        header = handler.headers.get("X-Vinyl-Token")
+        if header == self._token:
+            return True
+        supplied = (query.get("t") or [None])[0]
+        return supplied == self._token
+
+    def _make_handler(self):
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A003
+                return
+
+            def _send_json(self, status: int, payload: dict) -> None:
+                data = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _send_html(self, status: int, html: str) -> None:
+                data = html.encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _read_json(self) -> dict:
+                length = int(self.headers.get("Content-Length") or "0")
+                if length <= 0:
+                    return {}
+                raw = self.rfile.read(length)
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return {}
+                return payload if isinstance(payload, dict) else {}
+
+            def _release_id(self, query: dict[str, list[str]], body: dict) -> int | None:
+                value = body.get("release_id")
+                if value is None:
+                    value = (query.get("release_id") or [None])[0]
+                try:
+                    return int(value)
+                except (TypeError, ValueError):
+                    return None
+
+            def _handle_play(self, query: dict[str, list[str]], body: dict) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                release_id = self._release_id(query, body)
+                if release_id is None:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "release_id required"})
+                    return
+                if outer.discogs is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "discogs not configured"})
+                    return
+                try:
+                    track = outer.discogs.get_release(release_id)
+                except DiscogsError as exc:
+                    self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                    return
+                outer.vinyl.set(track)
+                self._send_json(HTTPStatus.OK, {"ok": True, "release_id": release_id, "title": track.title, "artist": track.artist})
+
+            def _handle_clear(self, query: dict[str, list[str]]) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                outer.vinyl.clear()
+                self._send_json(HTTPStatus.OK, {"ok": True})
+
+            def do_GET(self) -> None:  # noqa: N802
+                parsed = urlparse(self.path)
+                query = parse_qs(parsed.query)
+                if parsed.path == "/":
+                    self._send_html(HTTPStatus.OK, INDEX_HTML)
+                    return
+                if parsed.path == "/api/status":
+                    track = outer.vinyl.get()
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "active": track is not None,
+                            "title": track.title if track else None,
+                            "artist": track.artist if track else None,
+                            "album": track.album if track else None,
+                            "release_id": track.track_id if track else None,
+                        },
+                    )
+                    return
+                if parsed.path == "/api/search":
+                    if outer.discogs is None:
+                        self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "discogs not configured"})
+                        return
+                    q = (query.get("q") or [""])[0]
+                    try:
+                        results = outer.discogs.search_collection(q)
+                    except DiscogsError as exc:
+                        self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                        return
+                    self._send_json(HTTPStatus.OK, {"results": results})
+                    return
+                if parsed.path == "/play":
+                    self._handle_play(query, {})
+                    return
+                if parsed.path == "/clear":
+                    self._handle_clear(query)
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                parsed = urlparse(self.path)
+                query = parse_qs(parsed.query)
+                body = self._read_json()
+                if parsed.path == "/api/play":
+                    self._handle_play(query, body)
+                    return
+                if parsed.path == "/api/clear":
+                    self._handle_clear(query)
+                    return
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+        return Handler

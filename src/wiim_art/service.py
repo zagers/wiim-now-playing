@@ -288,6 +288,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     from .config import Config
+    from .discogs import DiscogsClient
+    from .vinyl import VinylOverride
+    from .web import VinylWebServer
 
     args = _build_parser().parse_args(argv)
     configure_logging(args.verbose, args.log_file)
@@ -307,6 +310,23 @@ def main(argv: list[str] | None = None) -> int:
         config.tidbyt_installation_id,
     )
 
+    vinyl = VinylOverride()
+    vinyl_port = getattr(config, "vinyl_port", None)
+    discogs_token = getattr(config, "discogs_token", None)
+    if vinyl_port and discogs_token:
+        discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
+        web = VinylWebServer(
+            vinyl,
+            discogs,
+            bind=getattr(config, "vinyl_bind", "127.0.0.1"),
+            port=vinyl_port,
+            token=getattr(config, "vinyl_token", None),
+        )
+        web.start()
+        LOG.info("Vinyl control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
+    elif vinyl_port:
+        LOG.warning("VINYL_PORT is set but DISCOGS_TOKEN is missing; vinyl control disabled")
+
     if args.dry_run:
         try:
             track = wiim.get_state()
@@ -316,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         cover = cover_for(track, covers) if track is not None else None
         png = render(track, cover, clock_style=getattr(config, "clock_style", "basic"))
         args.preview.write_bytes(png)
-        LOG.info("Wrote preview to %s", args.preview)
+        LOG.info("Saved preview to %s", args.preview)
         return 0
 
     bridge = Bridge(
@@ -324,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
         tidbyt,
         covers,
         clock_style=getattr(config, "clock_style", "basic"),
+        vinyl=vinyl,
     )
     bridge.poll_seconds = config.poll_seconds
     if args.once:
@@ -333,7 +354,6 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         LOG.info("Stopped")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
