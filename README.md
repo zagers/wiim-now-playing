@@ -218,6 +218,50 @@ No code changes are needed.
 - **Network / Device outages:** Retains the last image, applies exponential backoff,
   and recovers automatically.
 
+## Vinyl / record player (Discogs)
+
+You can show the record you're spinning on the TidByt (same layout as WiiM now-playing) by
+selecting a release from your Discogs collection in a small local web page. The vinyl selection
+overrides WiiM while it is active; clearing it returns to normal WiiM/clock behavior.
+
+### 1. Configure
+
+Add to `.env` (keep this file private):
+
+```env
+DISCOGS_TOKEN=your-discogs-personal-access-token
+DISCOGS_USERNAME=your-discogs-username
+VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it
+VINYL_PORT=8787
+VINYL_TOKEN=choose-a-random-shared-secret   # optional but recommended
+```
+
+Notes:
+- Create a Discogs personal access token in your Discogs account settings.
+- `VINYL_TOKEN` protects play/clear actions. If set, the web UI passes it through automatically
+  when opened with `?t=...`, and NFC URLs should include it.
+
+### 2. Run / restart
+
+Run `wiimart` as usual (or restart the Pi service). When configured, it logs:
+
+```text
+Vinyl control: http://0.0.0.0:8787
+```
+
+Open `http://<pi-lan-ip>:8787/` on your phone (same Wi-Fi), search your collection, and tap
+**Show**. Tap **Clear / Back to WiiM** when you're done.
+
+### 3. NFC tags (optional)
+
+Once the web picker works, you can add NFC tags (e.g. NTAG213/215 stickers) to sleeves:
+
+- **Play tag URL:** `http://<pi-lan-ip>:8787/play?release_id=<DISCOGS_RELEASE_ID>&t=<VINYL_TOKEN>`
+- **Clear tag URL:** `http://<pi-lan-ip>:8787/clear?t=<VINYL_TOKEN>`
+
+Write the URL to a tag with an app like NFC Tools (iOS/Android). Use a stable Pi IP/hostname.
+Your phone must be on the same LAN. The picker also shows the URL format as a reminder.
+
 ## Tests
 
 ```sh
