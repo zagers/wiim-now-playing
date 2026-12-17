@@ -208,7 +208,8 @@ No code changes are needed.
   bars and the text card displays `PAUSED`. After 1 minute of silence, it automatically
   transitions to the clock.
 - **Clock / Idle:** When stopped or paused for over 1 minute, displays a full-screen 12-hour
-  clock (`HH:MM`) and date (`DAY MON DD`), updating once per minute on the minute.
+  clock (`HH:MM`) and date (`DAY MON DD`), updating once per minute on the minute. Set
+  `CLOCK_STYLE=flip` in `.env` for an 80s split-flap flip-clock look (default: `basic`).
 - **No metadata** (Bluetooth, line-in, optical): Displays a `PLAYING VIA <source>` tile.
 - **Missing art:** Looks up the cover by title/artist on iTunes, then Deezer,
   accepting only confident matches and keeping a generic tile otherwise. Failed fetches

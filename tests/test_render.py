@@ -55,6 +55,17 @@ def test_render_idle_and_input_remain_64x32():
         assert im.size == (64, 32)
 
 
+def test_render_idle_flip_style_differs_from_basic_and_is_64x32():
+    now = datetime(2026, 12, 16, 21, 5)
+    basic = render_idle(now, clock_style="basic")
+    flip = render_idle(now, clock_style="flip")
+    assert basic != flip
+    for out in (basic, flip):
+        im = Image.open(BytesIO(out))
+        assert im.size == (64, 32)
+        assert im.format == "PNG"
+
+
 def test_render_extreme_metadata_stays_under_payload_limit():
     track = Track(
         title="Symphony No. 9 in D Minor, Op. 125 'Choral': IV. Finale. Presto - Allegro assai - Recitativo: 'O Freunde, nicht diese Töne!'",

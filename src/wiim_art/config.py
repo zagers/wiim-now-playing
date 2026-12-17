@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WIIM_HOST = "wiim.local"
 DEFAULT_INSTALLATION_ID = "wiimart"
 DEFAULT_POLL_SECONDS = 2.0
+DEFAULT_CLOCK_STYLE = "basic"
+CLOCK_STYLES = {"basic", "flip"}
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -34,6 +36,7 @@ class Config:
     tidbyt_token: str
     tidbyt_installation_id: str = DEFAULT_INSTALLATION_ID
     poll_seconds: float = DEFAULT_POLL_SECONDS
+    clock_style: str = DEFAULT_CLOCK_STYLE
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
@@ -54,6 +57,10 @@ class Config:
         except ValueError as exc:
             raise ValueError("POLL_SECONDS must be a number") from exc
 
+        clock_style = (values.get("CLOCK_STYLE") or DEFAULT_CLOCK_STYLE).strip().lower()
+        if clock_style not in CLOCK_STYLES:
+            clock_style = DEFAULT_CLOCK_STYLE
+
         return cls(
             wiim_host=values.get("WIIM_HOST") or DEFAULT_WIIM_HOST,
             tidbyt_device_id=values["TIDBYT_DEVICE_ID"],
@@ -62,4 +69,5 @@ class Config:
                 values.get("TIDBYT_INSTALLATION_ID") or DEFAULT_INSTALLATION_ID
             ),
             poll_seconds=max(2.0, poll_seconds),
+            clock_style=clock_style,
         )

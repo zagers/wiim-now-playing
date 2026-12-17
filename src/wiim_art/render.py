@@ -229,9 +229,9 @@ def _render_text_frames(track, bg_color: tuple[int, int, int] = (8, 16, 24)) -> 
     return frames, durations
 
 
-def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
+def render(track, cover: bytes | None, now: datetime | None = None, clock_style: str = "basic") -> bytes:
     if track is None:
-        return render_idle(now or datetime.now())
+        return render_idle(now or datetime.now(), clock_style=clock_style)
     if not (track.title or track.artist or track.album):
         return render_input(track.source or "Unknown")
 
@@ -245,7 +245,7 @@ def render(track, cover: bytes | None, now: datetime | None = None) -> bytes:
     return _webp_animated(all_frames, durations)
 
 
-def render_idle(now: datetime) -> bytes:
+def _render_basic_clock(now: datetime) -> bytes:
     canvas = Image.new("RGB", (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(canvas)
     # 12-hour format without leading zero or AM/PM (e.g. "9:15" or "12:30")
@@ -262,13 +262,83 @@ def render_idle(now: datetime) -> bytes:
     date_text = now.strftime("%a %b %d").upper()
     date_font = _font(8)
     d_width = int(date_font.getlength(date_text))
-    draw.text(
-        ((WIDTH - d_width) // 2, 21),
-        date_text,
-        fill=MUTED,
-        font=date_font,
-    )
+    dx = (WIDTH - d_width) // 2
+    dy = 21
+    for ox in (0, 1):
+        draw.text((dx + ox, dy), date_text, fill=(244, 246, 242), font=date_font)
     return _png(canvas)
+
+
+def _draw_flip_card(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, h: int, text: str, font: ImageFont.ImageFont) -> None:
+    top = (52, 56, 62)
+    bottom = (24, 27, 31)
+    border = (108, 114, 122)
+    seam = (3, 4, 6)
+    highlight = (140, 146, 154)
+
+    # card frame + two-tone fill to make the flap halves obvious
+    draw.rectangle((x, y, x + w - 1, y + h - 1), fill=bottom, outline=border)
+    mid = y + h // 2
+    draw.rectangle((x + 1, y + 1, x + w - 2, mid - 1), fill=top)
+    draw.rectangle((x + 1, mid + 1, x + w - 2, y + h - 2), fill=bottom)
+    draw.line((x + 1, y + 1, x + w - 2, y + 1), fill=highlight)
+    draw.line((x + 1, y + h - 2, x + w - 2, y + h - 2), fill=(12, 13, 15))
+
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    tx = x + (w - tw) // 2 - bbox[0]
+    ty = y + (h - th) // 2 - bbox[1] - 1
+    # shadow then bright digit
+    draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0), font=font)
+    draw.text((tx, ty), text, fill=(252, 248, 236), font=font)
+
+    # split seam drawn OVER the digit so the split reads across the room
+    draw.line((x + 1, mid, x + w - 2, mid), fill=seam)
+    # side notches at the split
+    for sx in (x, x + w - 1):
+        draw.point((sx, mid), fill=(0, 0, 0))
+        draw.point((sx, mid - 1), fill=border)
+        draw.point((sx, mid + 1), fill=border)
+
+
+def _render_flip_clock(now: datetime) -> bytes:
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (7, 10, 14))
+    draw = ImageDraw.Draw(canvas)
+
+    hour = now.strftime("%I").lstrip("0") or "12"
+    minute = now.strftime("%M")
+    date_text = now.strftime("%a %b %d").upper()
+
+    # cards
+    card_w, card_h = 27, 20
+    gap = 4
+    total_w = card_w * 2 + gap
+    x0 = (WIDTH - total_w) // 2
+    y = 1
+    font = _font(16)
+    _draw_flip_card(draw, x0, y, card_w, card_h, hour, font)
+    _draw_flip_card(draw, x0 + card_w + gap, y, card_w, card_h, minute, font)
+
+    # tiny hinge dots between cards
+    hinge_x = x0 + card_w + gap // 2
+    for hy in (y + 7, y + 12):
+        draw.point((hinge_x, hy), fill=(90, 94, 100))
+
+    date_font = _font(8)
+    d_width = int(date_font.getlength(date_text))
+    dx = (WIDTH - d_width) // 2
+    dy = 22
+    # faux-bold + brighter for readability across the room
+    for ox in (0, 1):
+        draw.text((dx + ox, dy), date_text, fill=(244, 246, 242), font=date_font)
+    return _png(canvas)
+
+
+def render_idle(now: datetime, clock_style: str = "basic") -> bytes:
+    if str(clock_style).lower() == "flip":
+        return _render_flip_clock(now)
+    return _render_basic_clock(now)
 
 
 def render_input(source: str) -> bytes:

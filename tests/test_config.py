@@ -10,6 +10,7 @@ KEYS = (
     "TIDBYT_API_TOKEN",
     "TIDBYT_INSTALLATION_ID",
     "POLL_SECONDS",
+    "CLOCK_STYLE",
 )
 
 
@@ -47,4 +48,27 @@ def test_config_loads_env_from_working_directory(tmp_path: Path, monkeypatch):
     config = Config.load()
     assert config.wiim_host == "192.0.2.10"
     assert config.tidbyt_device_id == "test-device"
+
+
+def test_config_clock_style_defaults_and_normalizes(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+    )
+    assert Config.load(env).clock_style == "basic"
+
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "CLOCK_STYLE=flip\n"
+    )
+    assert Config.load(env).clock_style == "flip"
+
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "CLOCK_STYLE=weird\n"
+    )
+    assert Config.load(env).clock_style == "basic"
 

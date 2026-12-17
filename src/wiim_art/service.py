@@ -60,12 +60,14 @@ class Bridge:
         covers,
         renderer=render,
         clock=time.monotonic,
+        clock_style: str = "basic",
     ) -> None:
         self._wiim = wiim
         self._tidbyt = tidbyt
         self._covers = covers
         self._renderer = renderer
         self._clock = clock
+        self.clock_style = clock_style
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -101,6 +103,14 @@ class Bridge:
         self._failure_count = 0
         self._backoff_until = 0.0
 
+    def _render(self, track: Track | None, cover: bytes | None) -> bytes:
+        try:
+            return self._renderer(track, cover, clock_style=self.clock_style)
+        except TypeError as exc:
+            if "clock_style" not in str(exc):
+                raise
+            return self._renderer(track, cover)
+
     def _push(self, image: bytes, now: float) -> bool:
         try:
             self._tidbyt.push_image(image, background=True)
@@ -122,7 +132,7 @@ class Bridge:
         minute = datetime.now().strftime("%Y-%m-%dT%H:%M")
         if self._last_idle_minute == minute and self._last_image is not None:
             return False
-        image = self._renderer(None, None)
+        image = self._render(None, None)
         if not self._push(image, now):
             return False
         self._last_idle_minute = minute
@@ -176,7 +186,7 @@ class Bridge:
         else:
             self._cover_missing = False
 
-        image = self._renderer(track, cover)
+        image = self._render(track, cover)
         if image == self._last_image:
             self._last_key = key
             self._pending_key = None
@@ -298,12 +308,17 @@ def main(argv: list[str] | None = None) -> int:
             LOG.error("WiiM unreachable: %s", exc)
             return 1
         cover = cover_for(track, covers) if track is not None else None
-        png = render(track, cover)
+        png = render(track, cover, clock_style=getattr(config, "clock_style", "basic"))
         args.preview.write_bytes(png)
         LOG.info("Wrote preview to %s", args.preview)
         return 0
 
-    bridge = Bridge(wiim, tidbyt, covers)
+    bridge = Bridge(
+        wiim,
+        tidbyt,
+        covers,
+        clock_style=getattr(config, "clock_style", "basic"),
+    )
     bridge.poll_seconds = config.poll_seconds
     if args.once:
         return 0 if bridge.tick() else 1
