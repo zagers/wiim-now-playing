@@ -119,41 +119,54 @@ class DiscogsClient:
         self,
         query: str,
         username: str | None = None,
-        per_page: int = 25,
+        per_page: int = 100,
+        max_pages: int = 20,
     ) -> list[dict[str, Any]]:
         user = username or self.username
         if not user:
             raise DiscogsError("Discogs username is required for collection search")
-        params: dict[str, Any] = {"per_page": max(1, min(int(per_page), 100))}
         q = str(query or "").strip()
-        # Fetch collection page and filter locally for robust behavior across API variants.
-        payload = self._get(f"/users/{user}/collection/folders/0/releases", params=params)
-        releases = payload.get("releases") if isinstance(payload, dict) else None
-        if not isinstance(releases, list):
-            return []
         needle = q.casefold()
+        page_size = max(1, min(int(per_page), 100))
         results: list[dict[str, Any]] = []
-        for item in releases:
-            if not isinstance(item, dict):
-                continue
-            basic = item.get("basic_information")
-            if not isinstance(basic, dict):
-                continue
-            title = str(basic.get("title") or "").strip()
-            artist = _artist_name(basic)
-            year = basic.get("year")
-            thumb = basic.get("thumb")
-            haystack = f"{artist} {title}".casefold()
-            if needle and needle not in haystack:
-                continue
-            release_id = basic.get("id", item.get("id"))
-            results.append(
-                {
-                    "release_id": release_id,
-                    "artist": artist,
-                    "title": title,
-                    "year": int(year) if isinstance(year, int) or (isinstance(year, str) and year.isdigit()) else year,
-                    "thumb": thumb if isinstance(thumb, str) and thumb else None,
-                }
+        for page in range(1, max_pages + 1):
+            payload = self._get(
+                f"/users/{user}/collection/folders/0/releases",
+                params={"per_page": page_size, "page": page},
             )
+            releases = payload.get("releases") if isinstance(payload, dict) else None
+            if not isinstance(releases, list) or not releases:
+                break
+            for item in releases:
+                if not isinstance(item, dict):
+                    continue
+                basic = item.get("basic_information")
+                if not isinstance(basic, dict):
+                    continue
+                title = str(basic.get("title") or "").strip()
+                artist = _artist_name(basic)
+                year = basic.get("year")
+                thumb = basic.get("thumb")
+                haystack = f"{artist} {title}".casefold()
+                if needle and needle not in haystack:
+                    continue
+                release_id = basic.get("id", item.get("id"))
+                results.append(
+                    {
+                        "release_id": release_id,
+                        "artist": artist,
+                        "title": title,
+                        "year": int(year) if isinstance(year, int) or (isinstance(year, str) and year.isdigit()) else year,
+                        "thumb": thumb if isinstance(thumb, str) and thumb else None,
+                    }
+                )
+            pagination = payload.get("pagination") if isinstance(payload, dict) else None
+            total_pages = pagination.get("pages") if isinstance(pagination, dict) else None
+            if isinstance(total_pages, int):
+                if page >= total_pages:
+                    break
+            else:
+                # no pagination info; stop when page is short
+                if len(releases) < page_size:
+                    break
         return results

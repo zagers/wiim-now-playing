@@ -127,3 +127,41 @@ def test_search_collection_maps_results(monkeypatch):
             "thumb": "https://img/thumb.jpg",
         }
     ]
+
+def test_search_collection_paginates(monkeypatch):
+    pages = {
+        1: {
+            "pagination": {"page": 1, "pages": 2},
+            "releases": [
+                {"basic_information": {"id": 1, "title": "Alpha", "year": 2000, "thumb": None, "artists": [{"name": "A"}]}}
+            ],
+        },
+        2: {
+            "pagination": {"page": 2, "pages": 2},
+            "releases": [
+                {"basic_information": {"id": 2, "title": "Nevermind", "year": 1991, "thumb": "t", "artists": [{"name": "Nirvana"}]}}
+            ],
+        },
+    }
+    calls = []
+
+    class Resp:
+        def __init__(self, payload):
+            self._payload = payload
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self._payload
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        calls.append(dict(params or {}))
+        page = (params or {}).get("page", 1)
+        return Resp(pages[page])
+
+    monkeypatch.setattr("wiim_art.discogs.requests.get", fake_get)
+    c = DiscogsClient(token="tok", username="myuser")
+    results = c.search_collection("never", per_page=1)
+
+    assert [r["release_id"] for r in results] == [2]
+    assert calls[0]["page"] == 1
+    assert calls[1]["page"] == 2
