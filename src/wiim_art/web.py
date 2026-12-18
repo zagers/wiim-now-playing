@@ -50,7 +50,7 @@ function withToken(path) {
   return u.pathname + u.search;
 }
 async function refreshStatus() {
-  const r = await fetch('/api/status');
+  const r = await fetch(withToken('/api/status'));
   const s = await r.json();
   document.getElementById('status').textContent = s.active
     ? `On TidByt: ${s.artist} — ${s.title} (${s.release_id || ''})`
@@ -58,7 +58,7 @@ async function refreshStatus() {
 }
 async function search() {
   const q = document.getElementById('q').value.trim();
-  const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+  const r = await fetch(withToken('/api/search?q=' + encodeURIComponent(q)));
   const data = await r.json();
   const root = document.getElementById('results');
   root.innerHTML = '';

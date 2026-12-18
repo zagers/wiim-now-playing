@@ -80,6 +80,8 @@ def test_web_search_and_index():
         assert status == 200
         assert "text/html" in (ctype or "")
         assert b"Now Spinning" in data
+        assert b"withToken('/api/status')" in data
+        assert b"withToken('/api/search" in data
 
         status, ctype, data = _request(port, "GET", "/api/search?q=never")
         assert status == 200
