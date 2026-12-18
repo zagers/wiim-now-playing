@@ -43,7 +43,7 @@ def test_web_play_clear_and_status_endpoints():
     server.start()
     try:
         port = server.port
-        status, ctype, data = _request(port, "GET", "/api/status")
+        status, ctype, data = _request(port, "GET", "/api/status?t=secret")
         assert status == 200
         assert json.loads(data)["active"] is False
 
@@ -57,7 +57,7 @@ def test_web_play_clear_and_status_endpoints():
         payload = json.loads(data)
         assert payload["ok"] is True
 
-        status, _, data = _request(port, "GET", "/api/status")
+        status, _, data = _request(port, "GET", "/api/status?t=secret")
         assert json.loads(data)["active"] is True
         assert json.loads(data)["title"] == "Nevermind"
 
@@ -86,5 +86,28 @@ def test_web_search_and_index():
         assert "application/json" in (ctype or "")
         results = json.loads(data)["results"]
         assert results[0]["release_id"] == 249504
+    finally:
+        server.stop()
+
+def test_web_requires_token_for_index_and_reads_when_configured():
+    vinyl = VinylOverride()
+    discogs = FakeDiscogs()
+    server = VinylWebServer(vinyl, discogs, bind="127.0.0.1", port=0, token="secret")
+    server.start()
+    try:
+        port = server.port
+        status, _, _ = _request(port, "GET", "/")
+        assert status == 403
+        status, _, _ = _request(port, "GET", "/api/status")
+        assert status == 403
+        status, _, _ = _request(port, "GET", "/api/search?q=never")
+        assert status == 403
+
+        status, _, _ = _request(port, "GET", "/?t=secret")
+        assert status == 200
+        status, _, _ = _request(port, "GET", "/api/status?t=secret")
+        assert status == 200
+        status, _, _ = _request(port, "GET", "/api/search?q=never&t=secret")
+        assert status == 200
     finally:
         server.stop()

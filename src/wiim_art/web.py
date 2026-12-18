@@ -199,9 +199,15 @@ class VinylWebServer:
                 parsed = urlparse(self.path)
                 query = parse_qs(parsed.query)
                 if parsed.path == "/":
+                    if not outer._authorized(self, query):
+                        self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                        return
                     self._send_html(HTTPStatus.OK, INDEX_HTML)
                     return
                 if parsed.path == "/api/status":
+                    if not outer._authorized(self, query):
+                        self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                        return
                     track = outer.vinyl.get()
                     self._send_json(
                         HTTPStatus.OK,
@@ -215,6 +221,9 @@ class VinylWebServer:
                     )
                     return
                 if parsed.path == "/api/search":
+                    if not outer._authorized(self, query):
+                        self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                        return
                     if outer.discogs is None:
                         self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "discogs not configured"})
                         return
