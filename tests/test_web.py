@@ -82,6 +82,10 @@ def test_web_search_and_index():
         assert b"Now Spinning" in data
         assert b"withToken('/api/status')" in data
         assert b"withToken('/api/search" in data
+        assert b"Copy Play URL" in data
+        assert b"Copy Clear URL" in data
+        assert b"nfcPlayUrl" in data
+        assert b"nfcClearUrl" in data
 
         status, ctype, data = _request(port, "GET", "/api/search?q=never")
         assert status == 200

@@ -22,25 +22,30 @@ INDEX_HTML = """<!doctype html>
   input { flex:1; font-size:18px; padding:10px; border-radius:8px; border:1px solid #444; background:#1b1b1b; color:#eee; }
   button { font-size:16px; padding:10px 14px; border-radius:8px; border:0; background:#2bd9c3; color:#111; font-weight:600; }
   button.secondary { background:#444; color:#eee; }
+  button.small { font-size:13px; padding:8px 10px; }
   .card { display:flex; gap:10px; align-items:center; padding:10px; background:#1b1b1b; border-radius:10px; margin-bottom:8px; }
   .meta { flex:1; min-width:0; }
   .title { font-weight:700; }
   .artist { color:#bbb; font-size:14px; }
+  .actions { display:flex; flex-direction:column; gap:6px; }
   img { width:56px; height:56px; object-fit:cover; border-radius:6px; background:#333; }
   #status { margin-bottom:12px; color:#bbb; }
+  #toast { margin: 0 0 12px; color:#8fe3a2; min-height:1.2em; font-size:13px; }
   .small { color:#888; font-size:12px; margin-top:16px; word-break:break-all; }
 </style>
 <h1>Now Spinning</h1>
 <div id="status">Loading...</div>
+<div id="toast"></div>
 <div class="row">
   <input id="q" placeholder="Search your Discogs collection" autocomplete="off">
   <button id="search">Search</button>
 </div>
 <div class="row">
   <button id="clear" class="secondary">Clear / Back to WiiM</button>
+  <button id="copy-clear" class="secondary">Copy Clear URL</button>
 </div>
 <div id="results"></div>
-<div class="small">Tip: NFC tag URL format: <code>/play?release_id=&lt;id&gt;&amp;t=&lt;token&gt;</code></div>
+<div class="small">Tip: Play URL format: <code>/play?release_id=&lt;id&gt;&amp;t=&lt;token&gt;</code> &nbsp; Clear: <code>/clear?t=&lt;token&gt;</code></div>
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 function withToken(path) {
@@ -48,6 +53,33 @@ function withToken(path) {
   const u = new URL(path, location.origin);
   u.searchParams.set('t', token);
   return u.pathname + u.search;
+}
+function absoluteUrl(path) {
+  return new URL(path, location.origin).toString();
+}
+function nfcPlayUrl(releaseId) {
+  const u = new URL('/play', location.origin);
+  u.searchParams.set('release_id', String(releaseId));
+  if (token) u.searchParams.set('t', token);
+  return u.toString();
+}
+function nfcClearUrl() {
+  const u = new URL('/clear', location.origin);
+  if (token) u.searchParams.set('t', token);
+  return u.toString();
+}
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 1800);
+}
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(label + ' copied');
+  } catch (e) {
+    window.prompt('Copy ' + label + ':', text);
+  }
 }
 async function refreshStatus() {
   const r = await fetch(withToken('/api/status'));
@@ -71,12 +103,18 @@ async function search() {
         <div class="title"></div>
         <div class="artist"></div>
       </div>
-      <button>Show</button>`;
+      <div class="actions">
+        <button class="show">Show</button>
+        <button class="copy secondary small">Copy Play URL</button>
+      </div>`;
     el.querySelector('.title').textContent = item.title || '';
     el.querySelector('.artist').textContent = `${item.artist || ''} ${item.year || ''}`.trim();
-    el.querySelector('button').onclick = async () => {
+    el.querySelector('.show').onclick = async () => {
       await fetch(withToken('/api/play'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body: JSON.stringify({release_id: item.release_id})});
       refreshStatus();
+    };
+    el.querySelector('.copy').onclick = async () => {
+      await copyText(nfcPlayUrl(item.release_id), 'Play URL');
     };
     root.appendChild(el);
   }
@@ -84,6 +122,7 @@ async function search() {
 document.getElementById('search').onclick = search;
 document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 document.getElementById('clear').onclick = async () => { await fetch(withToken('/api/clear'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
+document.getElementById('copy-clear').onclick = async () => { await copyText(nfcClearUrl(), 'Clear URL'); };
 refreshStatus();
 </script>
 """
