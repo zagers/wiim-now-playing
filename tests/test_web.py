@@ -3,11 +3,29 @@ import threading
 from http.client import HTTPConnection
 from pathlib import Path
 
+from wiim_art.listen import ListenState
 from wiim_art.settings import EnvSettingsStore
 
 from wiim_art.web import VinylWebServer
 from wiim_art.vinyl import VinylOverride
 from wiim_art.wiim import Track
+
+
+class FakeListen:
+    def __init__(self, state=None):
+        self.state = state or ListenState()
+
+    def enable(self):
+        self.state = ListenState(enabled=True, status="listening")
+        return True
+
+    def disable(self):
+        was_enabled = self.state.enabled
+        self.state = ListenState()
+        return was_enabled
+
+    def snapshot(self):
+        return self.state
 
 
 class FakeDiscogs:
@@ -89,6 +107,97 @@ def test_web_play_clear_and_status_endpoints():
         server.stop()
 
 
+def test_web_listen_start_stop_routes():
+    vinyl = VinylOverride()
+    vinyl.set(Track("Vinyl", "Artist", "Album", None, "Vinyl", True, True, 0, 0, "discogs:1"))
+    listen = FakeListen()
+    server = VinylWebServer(
+        vinyl, FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", listen=listen, listen_enabled=True,
+    )
+    server.start()
+    try:
+        port = server.port
+        for method, path in (
+            ("GET", "/listen/start"),
+            ("GET", "/listen/stop"),
+            ("POST", "/api/listen/start"),
+            ("POST", "/api/listen/stop"),
+        ):
+            status, _, _ = _request(port, method, path)
+            assert status == 403
+
+        status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
+        assert status == 200
+        assert "text/html" in (ctype or "")
+        assert b"Listening mode on" in data
+        assert vinyl.get() is None
+        assert listen.snapshot().enabled is True
+
+        # Repeated start is idempotent.
+        assert _request(port, "POST", "/api/listen/start?t=secret")[0] == 200
+
+        status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
+        assert status == 200
+        assert "text/html" in (ctype or "")
+        assert b"Listening stopped" in data
+        assert listen.snapshot().enabled is False
+
+        status, ctype, data = _request(port, "POST", "/api/listen/stop?t=secret")
+        assert status == 200
+        assert "application/json" in (ctype or "")
+        assert json.loads(data)["ok"] is True
+    finally:
+        server.stop()
+
+
+def test_web_listen_start_disabled_but_stop_always_works():
+    listen = FakeListen(ListenState(enabled=True, status="matched"))
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", listen=listen, listen_enabled=False,
+    )
+    server.start()
+    try:
+        assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
+        assert _request(server.port, "POST", "/api/listen/start?t=secret")[0] == 503
+        assert listen.snapshot().enabled is True
+        assert _request(server.port, "POST", "/api/listen/stop?t=secret")[0] == 200
+        assert listen.snapshot().enabled is False
+    finally:
+        server.stop()
+
+
+def test_web_status_includes_listen_state():
+    detected = Track("Song", "Artist", "Album", None, "Detected", True, True, 0, 0, "mbid:1")
+    listen = FakeListen(
+        ListenState(
+            enabled=True,
+            status="error",
+            detected_track=detected,
+            last_error="device busy",
+        )
+    )
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", listen=listen, listen_enabled=True,
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/api/status?t=secret")
+        assert status == 200
+        payload = json.loads(data)
+        assert payload["listen"] == {
+            "enabled": True,
+            "status": "error",
+            "title": "Song",
+            "artist": "Artist",
+            "error": "device busy",
+        }
+    finally:
+        server.stop()
+
+
 def test_web_search_and_index():
     vinyl = VinylOverride()
     discogs = FakeDiscogs()
@@ -115,6 +224,23 @@ def test_web_search_and_index():
         assert results[0]["release_id"] == 249504
     finally:
         server.stop()
+
+def test_web_index_includes_listen_controls():
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        listen=FakeListen(), listen_enabled=True,
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/")
+        assert status == 200
+        assert b"Start listening" in data
+        assert b"Stop listening" in data
+        assert b"nfcListenStartUrl" in data
+        assert b"nfcListenStopUrl" in data
+    finally:
+        server.stop()
+
 
 def test_web_requires_token_for_index_and_reads_when_configured():
     vinyl = VinylOverride()
@@ -153,6 +279,11 @@ def _valid_settings() -> dict:
         "VINYL_BIND": "0.0.0.0",
         "VINYL_PORT": "8787",
         "VINYL_TOKEN": "vinyl",
+        "LISTEN_ENABLED": "0",
+        "ACOUSTID_API_KEY": "acoustid",
+        "LISTEN_DEVICE": "default",
+        "LISTEN_SECONDS": "10",
+        "LISTEN_INTERVAL_SECONDS": "20",
     }
 
 
@@ -196,6 +327,8 @@ def test_web_settings_page_and_api(tmp_path: Path):
         for key in _valid_settings():
             assert key.encode() in data
         assert b'type="password"' in data
+        assert b'id="listen-start"' in data
+        assert b'id="listen-stop"' in data
 
         status, _, data = _request(port, "GET", "/api/settings?t=secret")
         assert status == 200
@@ -234,6 +367,11 @@ def test_web_settings_validation_rejects_bad_values_without_writing(tmp_path: Pa
             {**_valid_settings(), "TIDBYT_DEVICE_ID": ""},
             {**_valid_settings(), "TIDBYT_API_TOKEN": ""},
             {**_valid_settings(), "VINYL_PORT": "99999"},
+            {**_valid_settings(), "LISTEN_SECONDS": "4"},
+            {**_valid_settings(), "LISTEN_SECONDS": "21"},
+            {**_valid_settings(), "LISTEN_INTERVAL_SECONDS": "4"},
+            {**_valid_settings(), "LISTEN_INTERVAL_SECONDS": "121"},
+            {**_valid_settings(), "LISTEN_ENABLED": "maybe"},
         ]
         for values in bad_values:
             status, _, data = _request(port, "POST", "/api/settings?t=secret", values)
@@ -344,11 +482,7 @@ def test_web_settings_api_requires_token(tmp_path: Path):
     try:
         assert _request(server.port, "GET", "/api/settings")[0] == 403
         assert _request(server.port, "POST", "/api/settings", _valid_settings())[0] == 403
-        current = store.read()
-        for key, value in _valid_settings().items():
-            assert current[key] == value
-        for key in ("LISTEN_ENABLED", "ACOUSTID_API_KEY", "LISTEN_DEVICE", "LISTEN_SECONDS", "LISTEN_INTERVAL_SECONDS"):
-            assert current[key] == ""
+        assert store.read() == _valid_settings()
     finally:
         server.stop()
 
@@ -362,7 +496,7 @@ def test_web_settings_has_reveal_toggle(tmp_path: Path):
     try:
         status, _, data = _request(server.port, "GET", "/settings?t=secret")
         assert status == 200
-        assert data.count(b'data-secret="1"') == 3
+        assert data.count(b'data-secret="1"') == 4
         assert b'id="reveal"' in data
         assert b'type="checkbox"' in data
     finally:

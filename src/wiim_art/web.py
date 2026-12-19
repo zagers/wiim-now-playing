@@ -50,8 +50,14 @@ INDEX_HTML = """<!doctype html>
   <button id="clear" class="secondary">Clear / Back to WiiM</button>
   <button id="copy-clear" class="secondary">Copy Clear URL</button>
 </div>
+<div class="row">
+  <button id="listen-start">Start listening</button>
+  <button id="listen-stop" class="secondary">Stop listening</button>
+  <button id="copy-listen-start" class="secondary small">Copy Start URL</button>
+  <button id="copy-listen-stop" class="secondary small">Copy Stop URL</button>
+</div>
 <div id="results"></div>
-<div class="small">Tip: Play URL format: <code>/play?release_id=&lt;id&gt;&amp;t=&lt;token&gt;</code> &nbsp; Clear: <code>/clear?t=&lt;token&gt;</code></div>
+<div class="small">Tip: Play URL: <code>/play?release_id=&lt;id&gt;&amp;t=&lt;token&gt;</code> &nbsp; Clear: <code>/clear?t=&lt;token&gt;</code> &nbsp; Listen: <code>/listen/start?t=&lt;token&gt;</code> / <code>/listen/stop?t=&lt;token&gt;</code></div>
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 function withToken(path) {
@@ -74,6 +80,16 @@ function nfcClearUrl() {
   if (token) u.searchParams.set('t', token);
   return u.toString();
 }
+function nfcListenStartUrl() {
+  const u = new URL('/listen/start', location.origin);
+  if (token) u.searchParams.set('t', token);
+  return u.toString();
+}
+function nfcListenStopUrl() {
+  const u = new URL('/listen/stop', location.origin);
+  if (token) u.searchParams.set('t', token);
+  return u.toString();
+}
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -90,9 +106,18 @@ async function copyText(text, label) {
 async function refreshStatus() {
   const r = await fetch(withToken('/api/status'));
   const s = await r.json();
-  document.getElementById('status').textContent = s.active
-    ? `On TidByt: ${s.artist} — ${s.title} (${s.release_id || ''})`
-    : 'No vinyl selected. Showing WiiM/clock.';
+  const el = document.getElementById('status');
+  if (s.listen && s.listen.enabled) {
+    if (s.listen.title) {
+      el.textContent = `Detected: ${s.listen.artist || ''} — ${s.listen.title}`;
+    } else {
+      el.textContent = s.listen.error ? `Listening… (${s.listen.error})` : 'Listening…';
+    }
+  } else if (s.active) {
+    el.textContent = `On TidByt: ${s.artist} — ${s.title} (${s.release_id || ''})`;
+  } else {
+    el.textContent = 'No vinyl selected. Showing WiiM/clock.';
+  }
 }
 async function search() {
   const q = document.getElementById('q').value.trim();
@@ -129,6 +154,10 @@ document.getElementById('search').onclick = search;
 document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 document.getElementById('clear').onclick = async () => { await fetch(withToken('/api/clear'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
 document.getElementById('copy-clear').onclick = async () => { await copyText(nfcClearUrl(), 'Clear URL'); };
+document.getElementById('listen-start').onclick = async () => { await fetch(withToken('/api/listen/start'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
+document.getElementById('listen-stop').onclick = async () => { await fetch(withToken('/api/listen/stop'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
+document.getElementById('copy-listen-start').onclick = async () => { await copyText(nfcListenStartUrl(), 'Listen Start URL'); };
+document.getElementById('copy-listen-stop').onclick = async () => { await copyText(nfcListenStopUrl(), 'Listen Stop URL'); };
 refreshStatus();
 </script>
 """
@@ -209,6 +238,19 @@ SETTINGS_HTML = """<!doctype html>
       <label>VINYL_PORT</label><input name="VINYL_PORT" inputmode="numeric">
       <label>VINYL_TOKEN</label><input name="VINYL_TOKEN" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
     </div>
+    <div class="group">
+      <h2>Listen mode (microphone)</h2>
+      <label>LISTEN_ENABLED</label>
+      <select name="LISTEN_ENABLED"><option value="0">0 — off</option><option value="1">1 — allow NFC start</option></select>
+      <label>ACOUSTID_API_KEY</label><input name="ACOUSTID_API_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>LISTEN_DEVICE</label><input name="LISTEN_DEVICE" placeholder="default">
+      <label>LISTEN_SECONDS</label><input name="LISTEN_SECONDS" inputmode="numeric">
+      <div class="hint">Sample length, 5–20 seconds. Default: 10.</div>
+      <label>LISTEN_INTERVAL_SECONDS</label><input name="LISTEN_INTERVAL_SECONDS" inputmode="numeric">
+      <div class="hint">Gap between samples, 5–120 seconds. Default: 20.</div>
+      <div class="row"><button type="button" id="listen-start">Start listening</button> <button type="button" id="listen-stop" class="secondary">Stop listening</button></div>
+      <div class="hint">NFC URLs: <code>/listen/start?t=&lt;token&gt;</code> and <code>/listen/stop?t=&lt;token&gt;</code>. Requires <code>arecord</code>, <code>fpcalc</code>, and an AcoustID key. Changes here require a restart.</div>
+    </div>
     <button type="submit">Save Settings</button>
   </form>
 </div>
@@ -243,7 +285,7 @@ async function load() {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const values = {};
-  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN']) {
+  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN','LISTEN_ENABLED','ACOUSTID_API_KEY','LISTEN_DEVICE','LISTEN_SECONDS','LISTEN_INTERVAL_SECONDS']) {
     values[name] = form.elements[name].value.trim();
   }
   const r = await fetch(api('/api/settings'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body:JSON.stringify(values)});
@@ -253,6 +295,14 @@ form.addEventListener('submit', async (e) => {
   for (const warning of (data.warnings || [])) lines.push('Warning: ' + warning);
   setMessage(lines.join('\\n'), false);
 });
+document.getElementById('listen-start').onclick = async () => {
+  const r = await fetch(api('/api/listen/start'), {method:'POST', headers:{'X-Vinyl-Token':token}});
+  setMessage(r.ok ? 'Listening mode on.' : 'Could not start listening: HTTP ' + r.status, !r.ok);
+};
+document.getElementById('listen-stop').onclick = async () => {
+  const r = await fetch(api('/api/listen/stop'), {method:'POST', headers:{'X-Vinyl-Token':token}});
+  setMessage(r.ok ? 'Listening stopped.' : 'Could not stop listening: HTTP ' + r.status, !r.ok);
+};
 load();
 </script>
 """
@@ -291,6 +341,8 @@ class VinylWebServer:
         on_change=None,
         settings_store: EnvSettingsStore | None = None,
         on_clock_style=None,
+        listen=None,
+        listen_enabled: bool = False,
     ) -> None:
         self.vinyl = vinyl
         self.discogs = discogs
@@ -299,6 +351,8 @@ class VinylWebServer:
         self._on_change = on_change
         self.settings_store = settings_store
         self._on_clock_style = on_clock_style
+        self.listen = listen
+        self._listen_enabled = listen_enabled
         self._server = ThreadingHTTPServer((bind, port), self._make_handler())
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -322,6 +376,14 @@ class VinylWebServer:
             return True
         supplied = (query.get("t") or [None])[0]
         return supplied == self._token
+
+    def _wake_bridge(self) -> None:
+        if self._on_change is None:
+            return
+        try:
+            self._on_change()
+        except Exception:
+            pass
 
     def _make_handler(self):
         outer = self
@@ -440,6 +502,26 @@ class VinylWebServer:
                         return None, "VINYL_PORT must be a number", False
                     if not 1 <= port <= 65535:
                         return None, "VINYL_PORT must be between 1 and 65535", False
+                values["LISTEN_ENABLED"] = values["LISTEN_ENABLED"] or "0"
+                values["LISTEN_DEVICE"] = values["LISTEN_DEVICE"] or "default"
+                values["LISTEN_SECONDS"] = values["LISTEN_SECONDS"] or "10"
+                values["LISTEN_INTERVAL_SECONDS"] = (
+                    values["LISTEN_INTERVAL_SECONDS"] or "20"
+                )
+                if values["LISTEN_ENABLED"] not in {"0", "1"}:
+                    return None, "LISTEN_ENABLED must be 0 or 1", False
+                try:
+                    listen_seconds = int(values["LISTEN_SECONDS"])
+                except ValueError:
+                    return None, "LISTEN_SECONDS must be a number", False
+                if not 5 <= listen_seconds <= 20:
+                    return None, "LISTEN_SECONDS must be between 5 and 20", False
+                try:
+                    listen_interval = int(values["LISTEN_INTERVAL_SECONDS"])
+                except ValueError:
+                    return None, "LISTEN_INTERVAL_SECONDS must be a number", False
+                if not 5 <= listen_interval <= 120:
+                    return None, "LISTEN_INTERVAL_SECONDS must be between 5 and 120", False
                 return values, None, values["CLOCK_STYLE"] != current.get("CLOCK_STYLE", "")
 
             def _handle_settings_get(self, query: dict[str, list[str]]) -> None:
@@ -526,6 +608,53 @@ class VinylWebServer:
                     },
                 )
 
+            def _handle_listen_start(self, query: dict[str, list[str]]) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                if outer.listen is None or not outer._listen_enabled:
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "listen mode not configured"},
+                    )
+                    return
+                outer.vinyl.clear()
+                outer.listen.enable()
+                outer._wake_bridge()
+                if self.command == "GET":
+                    body = """
+  <h1>Listening mode on</h1>
+  <p>The microphone is armed. TidByt will update as each song is detected. Tap Stop listening when you are done.</p>
+"""
+                    self._send_html(
+                        HTTPStatus.OK, _page("Listening", body, accent="#8fd7ff")
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "enabled": True})
+
+            def _handle_listen_stop(self, query: dict[str, list[str]]) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                if outer.listen is None:
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "listen mode not configured"},
+                    )
+                    return
+                outer.listen.disable()
+                outer._wake_bridge()
+                if self.command == "GET":
+                    body = """
+  <h1>Listening stopped</h1>
+  <p>Detection is off. The TidByt will return to normal WiiM/clock behavior.</p>
+"""
+                    self._send_html(
+                        HTTPStatus.OK, _page("Listening stopped", body, accent="#8fd7ff")
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "enabled": False})
+
             def _handle_clear(self, query: dict[str, list[str]]) -> None:
                 if not outer._authorized(self, query):
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
@@ -571,6 +700,14 @@ class VinylWebServer:
                         self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                         return
                     track = outer.vinyl.get()
+                    listen_state = (
+                        outer.listen.snapshot() if outer.listen is not None else None
+                    )
+                    detected = (
+                        listen_state.detected_track
+                        if listen_state is not None and listen_state.enabled
+                        else None
+                    )
                     self._send_json(
                         HTTPStatus.OK,
                         {
@@ -579,6 +716,19 @@ class VinylWebServer:
                             "artist": track.artist if track else None,
                             "album": track.album if track else None,
                             "release_id": track.track_id if track else None,
+                            "listen": {
+                                "enabled": (
+                                    listen_state.enabled if listen_state else False
+                                ),
+                                "status": (
+                                    listen_state.status if listen_state else "idle"
+                                ),
+                                "title": detected.title if detected else None,
+                                "artist": detected.artist if detected else None,
+                                "error": (
+                                    listen_state.last_error if listen_state else None
+                                ),
+                            },
                         },
                     )
                     return
@@ -603,6 +753,12 @@ class VinylWebServer:
                 if parsed.path == "/clear":
                     self._handle_clear(query)
                     return
+                if parsed.path == "/listen/start":
+                    self._handle_listen_start(query)
+                    return
+                if parsed.path == "/listen/stop":
+                    self._handle_listen_stop(query)
+                    return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
             def do_POST(self) -> None:  # noqa: N802
@@ -617,6 +773,12 @@ class VinylWebServer:
                     return
                 if parsed.path == "/api/clear":
                     self._handle_clear(query)
+                    return
+                if parsed.path == "/api/listen/start":
+                    self._handle_listen_start(query)
+                    return
+                if parsed.path == "/api/listen/stop":
+                    self._handle_listen_stop(query)
                     return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
