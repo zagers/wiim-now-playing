@@ -1,6 +1,9 @@
 import json
 import threading
 from http.client import HTTPConnection
+from pathlib import Path
+
+from wiim_art.settings import EnvSettingsStore
 
 from wiim_art.web import VinylWebServer
 from wiim_art.vinyl import VinylOverride
@@ -132,5 +135,99 @@ def test_web_requires_token_for_index_and_reads_when_configured():
         assert status == 200
         status, _, _ = _request(port, "GET", "/api/search?q=never&t=secret")
         assert status == 200
+    finally:
+        server.stop()
+
+
+def _valid_settings() -> dict:
+    return {
+        "WIIM_HOST": "wiim.local",
+        "TIDBYT_DEVICE_ID": "device",
+        "TIDBYT_API_TOKEN": "token",
+        "TIDBYT_INSTALLATION_ID": "wiimart",
+        "POLL_SECONDS": "2",
+        "CLOCK_STYLE": "flip",
+        "DISCOGS_TOKEN": "discogs",
+        "DISCOGS_USERNAME": "user",
+        "VINYL_BIND": "0.0.0.0",
+        "VINYL_PORT": "8787",
+        "VINYL_TOKEN": "vinyl",
+    }
+
+
+def test_web_settings_page_and_api(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("TIDBYT_DEVICE_ID=device\nTIDBYT_API_TOKEN=token\nCLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret", settings_store=store
+    )
+    server.start()
+    try:
+        port = server.port
+        status, _, _ = _request(port, "GET", "/settings")
+        assert status == 403
+        status, ctype, data = _request(port, "GET", "/settings?t=secret")
+        assert status == 200
+        assert "text/html" in (ctype or "")
+        for key in _valid_settings():
+            assert key.encode() in data
+        assert b'type="password"' in data
+
+        status, _, data = _request(port, "GET", "/api/settings?t=secret")
+        assert status == 200
+        payload = json.loads(data)
+        assert payload["CLOCK_STYLE"] == "basic"
+        assert payload["TIDBYT_API_TOKEN"] == ""
+        assert payload["TIDBYT_API_TOKEN_set"] is True
+        assert payload["VINYL_TOKEN_set"] is False
+
+        status, _, data = _request(port, "POST", "/api/settings?t=secret", _valid_settings())
+        assert status == 200
+        payload = json.loads(data)
+        assert payload["ok"] is True
+        assert payload["restart_required"] is True
+        assert store.read()["CLOCK_STYLE"] == "flip"
+    finally:
+        server.stop()
+
+
+def test_web_settings_validation_rejects_bad_values_without_writing(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret", settings_store=store
+    )
+    server.start()
+    try:
+        port = server.port
+        bad_values = [
+            {**_valid_settings(), "POLL_SECONDS": "1"},
+            {**_valid_settings(), "CLOCK_STYLE": "bogus"},
+            {**_valid_settings(), "TIDBYT_DEVICE_ID": ""},
+            {**_valid_settings(), "TIDBYT_API_TOKEN": ""},
+            {**_valid_settings(), "VINYL_PORT": "99999"},
+        ]
+        for values in bad_values:
+            status, _, data = _request(port, "POST", "/api/settings?t=secret", values)
+            assert status == 400
+            assert "error" in json.loads(data)
+        assert store.read()["CLOCK_STYLE"] == "basic"
+    finally:
+        server.stop()
+
+
+def test_web_settings_routes_disabled_without_store():
+    server = VinylWebServer(VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0)
+    server.start()
+    try:
+        port = server.port
+        status, _, _ = _request(port, "GET", "/settings")
+        assert status == 503
+        status, _, _ = _request(port, "GET", "/api/settings")
+        assert status == 503
+        status, _, _ = _request(port, "POST", "/api/settings", _valid_settings())
+        assert status == 503
     finally:
         server.stop()

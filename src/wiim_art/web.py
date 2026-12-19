@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from .discogs import DiscogsClient, DiscogsError
+from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
 
 
@@ -154,6 +155,96 @@ def _page(title: str, body: str, accent: str = "#2bd9c3") -> str:
 """.format(title=html.escape(title), accent=accent, body=body)
 
 
+SETTINGS_HTML = """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiiMart Settings</title>
+<style>
+  body { font-family:-apple-system,system-ui,sans-serif; margin:0; background:#111; color:#eee; }
+  .wrap { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:24px; margin:0 0 8px; }
+  p { color:#bbb; line-height:1.4; }
+  a { color:#8fd7ff; }
+  .group { background:#1b1b1b; border-radius:14px; padding:14px; margin:14px 0; }
+  h2 { font-size:16px; margin:0 0 10px; color:#2bd9c3; }
+  label { display:block; margin:10px 0 4px; font-size:13px; color:#bbb; }
+  input, select { width:100%; box-sizing:border-box; font-size:16px; padding:10px; border-radius:8px; border:1px solid #444; background:#111; color:#eee; }
+  button { font-size:16px; padding:10px 16px; border-radius:8px; border:0; background:#2bd9c3; color:#111; font-weight:700; margin-top:12px; }
+  .hint { color:#888; font-size:12px; margin-top:4px; }
+  #msg { margin:10px 0; color:#8fe3a2; white-space:pre-wrap; }
+  #msg.error { color:#ff9b9b; }
+</style>
+<div class="wrap">
+  <h1>Settings</h1>
+  <p><a href="/">← Back to Now Spinning</a></p>
+  <div id="msg"></div>
+  <form id="settings">
+    <div class="group">
+      <h2>WiiM / TidByt</h2>
+      <label>WIIM_HOST</label><input name="WIIM_HOST">
+      <label>TIDBYT_DEVICE_ID</label><input name="TIDBYT_DEVICE_ID">
+      <label>TIDBYT_API_TOKEN</label><input name="TIDBYT_API_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>TIDBYT_INSTALLATION_ID</label><input name="TIDBYT_INSTALLATION_ID">
+      <label>POLL_SECONDS</label><input name="POLL_SECONDS" inputmode="decimal">
+    </div>
+    <div class="group">
+      <h2>Clock</h2>
+      <label>CLOCK_STYLE</label>
+      <select name="CLOCK_STYLE"><option value="basic">basic</option><option value="flip">flip</option><option value="nixie">nixie</option></select>
+      <div class="hint">Clock style applies immediately. Other changes need a wiimart restart.</div>
+    </div>
+    <div class="group">
+      <h2>Discogs / Vinyl</h2>
+      <label>DISCOGS_TOKEN</label><input name="DISCOGS_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>DISCOGS_USERNAME</label><input name="DISCOGS_USERNAME">
+      <label>VINYL_BIND</label><input name="VINYL_BIND">
+      <label>VINYL_PORT</label><input name="VINYL_PORT" inputmode="numeric">
+      <label>VINYL_TOKEN</label><input name="VINYL_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+    </div>
+    <button type="submit">Save Settings</button>
+  </form>
+</div>
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+const form = document.getElementById('settings');
+const msg = document.getElementById('msg');
+function api(path) {
+  const u = new URL(path, location.origin);
+  if (token) u.searchParams.set('t', token);
+  return u.pathname + u.search;
+}
+function setMessage(text, isError) {
+  msg.textContent = text;
+  msg.className = isError ? 'error' : '';
+}
+async function load() {
+  const r = await fetch(api('/api/settings'));
+  if (!r.ok) { setMessage('Could not load settings: HTTP ' + r.status, true); return; }
+  const data = await r.json();
+  for (const name of Object.keys(data)) {
+    const input = form.elements[name];
+    if (input) input.value = data[name] == null ? '' : String(data[name]);
+  }
+}
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const values = {};
+  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN']) {
+    values[name] = form.elements[name].value.trim();
+  }
+  const r = await fetch(api('/api/settings'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body:JSON.stringify(values)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { setMessage(data.error || ('Save failed: HTTP ' + r.status), true); return; }
+  const lines = ['Saved to .env.'];
+  if (data.clock_applied) lines.push('Clock style applied immediately.');
+  if (data.restart_required) lines.push('Restart wiimart to apply the other changes.');
+  setMessage(lines.join('\\n'), false);
+});
+load();
+</script>
+"""
+
 class VinylWebServer:
     def __init__(
         self,
@@ -163,12 +254,16 @@ class VinylWebServer:
         port: int = 0,
         token: str | None = None,
         on_change=None,
+        settings_store: EnvSettingsStore | None = None,
+        on_clock_style=None,
     ) -> None:
         self.vinyl = vinyl
         self.discogs = discogs
         self.bind = bind
         self._token = token or None
         self._on_change = on_change
+        self.settings_store = settings_store
+        self._on_clock_style = on_clock_style
         self._server = ThreadingHTTPServer((bind, port), self._make_handler())
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -273,6 +368,85 @@ class VinylWebServer:
                     return
                 self._send_json(HTTPStatus.OK, payload)
 
+            def _settings_payload(self) -> dict:
+                current = outer.settings_store.read()
+                payload: dict[str, object] = {}
+                for key in KNOWN_KEYS:
+                    if key in SECRET_KEYS:
+                        payload[key] = ""
+                        payload[f"{key}_set"] = bool(current.get(key))
+                    else:
+                        payload[key] = current.get(key, "")
+                return payload
+
+            def _validate_settings(self, body: dict) -> tuple[dict[str, str] | None, str | None, bool]:
+                values = {key: str(body.get(key, "") or "").strip() for key in KNOWN_KEYS}
+                current = outer.settings_store.read()
+                for key in SECRET_KEYS:
+                    if not values[key]:
+                        values[key] = current.get(key, "")
+                if not values["TIDBYT_DEVICE_ID"]:
+                    return None, "TIDBYT_DEVICE_ID is required", False
+                if not values["TIDBYT_API_TOKEN"]:
+                    return None, "TIDBYT_API_TOKEN is required", False
+                try:
+                    poll = float(values["POLL_SECONDS"] or "2")
+                except ValueError:
+                    return None, "POLL_SECONDS must be a number", False
+                if poll < 2.0:
+                    return None, "POLL_SECONDS must be at least 2", False
+                if values["CLOCK_STYLE"] not in {"basic", "flip", "nixie"}:
+                    return None, "CLOCK_STYLE must be basic, flip, or nixie", False
+                raw_port = values["VINYL_PORT"]
+                if raw_port:
+                    try:
+                        port = int(raw_port)
+                    except ValueError:
+                        return None, "VINYL_PORT must be a number", False
+                    if not 1 <= port <= 65535:
+                        return None, "VINYL_PORT must be between 1 and 65535", False
+                return values, None, values["CLOCK_STYLE"] != current.get("CLOCK_STYLE", "")
+
+            def _handle_settings_get(self, query: dict[str, list[str]]) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                if outer.settings_store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings not configured"})
+                    return
+                self._send_html(HTTPStatus.OK, SETTINGS_HTML)
+
+            def _handle_settings_api_get(self, query: dict[str, list[str]]) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                if outer.settings_store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings not configured"})
+                    return
+                self._send_json(HTTPStatus.OK, self._settings_payload())
+
+            def _handle_settings_api_post(self, query: dict[str, list[str]], body: dict) -> None:
+                if not outer._authorized(self, query):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                    return
+                if outer.settings_store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings not configured"})
+                    return
+                values, error, clock_changed = self._validate_settings(body)
+                if error or values is None:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": error or "invalid settings"})
+                    return
+                outer.settings_store.update(values)
+                if clock_changed and outer._on_clock_style:
+                    try:
+                        outer._on_clock_style(values["CLOCK_STYLE"])
+                    except Exception:
+                        pass
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ok": True, "restart_required": True, "clock_applied": bool(clock_changed and outer._on_clock_style)},
+                )
+
             def _handle_clear(self, query: dict[str, list[str]]) -> None:
                 if not outer._authorized(self, query):
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
@@ -300,6 +474,12 @@ class VinylWebServer:
                         self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                         return
                     self._send_html(HTTPStatus.OK, INDEX_HTML)
+                    return
+                if parsed.path == "/settings":
+                    self._handle_settings_get(query)
+                    return
+                if parsed.path == "/api/settings":
+                    self._handle_settings_api_get(query)
                     return
                 if parsed.path == "/api/status":
                     if not outer._authorized(self, query):
@@ -344,6 +524,9 @@ class VinylWebServer:
                 parsed = urlparse(self.path)
                 query = parse_qs(parsed.query)
                 body = self._read_json()
+                if parsed.path == "/api/settings":
+                    self._handle_settings_api_post(query, body)
+                    return
                 if parsed.path == "/api/play":
                     self._handle_play(query, body)
                     return
