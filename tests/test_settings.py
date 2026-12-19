@@ -1,5 +1,9 @@
+import os
+import stat
+import threading
 from pathlib import Path
 
+import wiim_art.settings as settings
 from wiim_art.settings import EnvSettingsStore
 
 KNOWN_KEYS = [
@@ -95,3 +99,54 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
     assert result["TIDBYT_API_TOKEN"] == "old-tidbyt"
     assert result["DISCOGS_TOKEN"] == "old-discogs"
     assert result["VINYL_TOKEN"] == "old-vinyl"
+
+
+def test_update_preserves_env_file_mode(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    os.chmod(env, 0o600)
+
+    EnvSettingsStore(env).update({"CLOCK_STYLE": "flip"})
+
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert EnvSettingsStore(env).read()["CLOCK_STYLE"] == "flip"
+
+
+def test_concurrent_updates_do_not_collide_on_temp_file(
+    tmp_path: Path, monkeypatch
+):
+    env = tmp_path / ".env"
+    env.write_text("")
+    store = EnvSettingsStore(env)
+    replaced = []
+    original_replace = settings.os.replace
+
+    def record_replace(src, dst):
+        replaced.append(Path(src).name)
+        return original_replace(src, dst)
+
+    monkeypatch.setattr(settings.os, "replace", record_replace)
+
+    keys = ["WIIM_HOST", "TIDBYT_DEVICE_ID", "POLL_SECONDS", "CLOCK_STYLE"]
+    base = {key: f"base-{key}" for key in settings.KNOWN_KEYS if key not in settings.SECRET_KEYS}
+    threads = [
+        threading.Thread(
+            target=store.update, args=({**base, key: f"value-{key}"},)
+        )
+        for key in keys
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(replaced) == len(keys)
+    assert len(set(replaced)) == len(keys)
+    final = store.read()
+    for key in settings.KNOWN_KEYS:
+        if key in settings.SECRET_KEYS:
+            assert final[key] == ""
+        elif key in keys:
+            assert final[key] in {f"base-{key}", f"value-{key}"}
+        else:
+            assert final[key] == f"base-{key}"
