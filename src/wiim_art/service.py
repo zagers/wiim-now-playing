@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .config import CLOCK_STYLES, ROOT
 from .covers import CoverCache, fetch_cover, lookup_cover
-from .listen import listening_track
+from .listen import ListenConfig, ListenSession, listening_track
 from .render import render
 from .tidbyt import TidbytClient
 from .wiim import Track, WiimClient, WiimError
@@ -379,12 +379,26 @@ def main(argv: list[str] | None = None) -> int:
         LOG.info("Saved preview to %s", args.preview)
         return 0
 
+    listen_config = ListenConfig(
+        api_key=getattr(config, "acoustid_api_key", None),
+        device=getattr(config, "listen_device", "default"),
+        seconds=getattr(config, "listen_seconds", 10),
+        interval_seconds=getattr(config, "listen_interval_seconds", 20),
+    )
+    bridge: Bridge | None = None
+
+    def wake_bridge() -> None:
+        if bridge is not None:
+            bridge.request_wake()
+
+    listen_session = ListenSession(listen_config, on_change=wake_bridge)
     bridge = Bridge(
         wiim,
         tidbyt,
         covers,
         clock_style=getattr(config, "clock_style", "basic"),
         vinyl=vinyl,
+        listen=listen_session,
     )
     bridge.poll_seconds = config.poll_seconds
 
@@ -410,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
             on_change=bridge.request_wake,
             settings_store=EnvSettingsStore(env_path),
             on_clock_style=bridge.set_clock_style,
+            listen=listen_session,
+            listen_enabled=getattr(config, "listen_enabled", False),
         )
         web.start()
         LOG.info("Web control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)

@@ -113,6 +113,8 @@ slow source builds on low-RAM armv7l devices:
 ```sh
 sudo apt update
 sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
+# Optional, only for microphone listen mode:
+sudo apt install -y alsa-utils libchromaprint-tools
 git clone https://github.com/zagers/album-art.git ~/wiimart
 cd ~/wiimart
 python3 -m venv --system-site-packages .venv
@@ -212,6 +214,9 @@ No code changes are needed.
   `CLOCK_STYLE` in `.env` to `flip` (80s split-flap) or `nixie` (nixie-tube, 12-hour with
   leading zero); default: `basic`.
 - **No metadata** (Bluetooth, line-in, optical): Displays a `PLAYING VIA <source>` tile.
+- **Listen mode:** An armed listening session takes over the display: the detected
+  song (or a “Listening…” card while no confident match exists) wins over manual vinyl
+  and WiiM. Stopping the session immediately returns to normal WiiM/clock behavior.
 - **Missing art:** Looks up the cover by title/artist on iTunes, then Deezer,
   accepting only confident matches and keeping a generic tile otherwise. Failed fetches
   retry up to 4 times for the same track.
@@ -270,12 +275,66 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `ACOUSTID_API_KEY`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
 The web server starts whenever `VINYL_PORT` is set, even if `DISCOGS_TOKEN` is missing, so you can
 use this page to repair the configuration. Search and play stay disabled until Discogs is configured.
+
+## Listen mode (microphone)
+
+Tap an NFC tag to arm a listening session; the bridge samples the microphone every so often,
+identifies each song with AcoustID, and pushes a TidByt card for it. This is meant for a record
+player: leave one tag near the turntable to start, and one to stop. There is **no always-on
+detection** — the microphone is only used while a session is armed.
+
+### 1. Pi packages and microphone
+
+```sh
+sudo apt install -y alsa-utils libchromaprint-tools
+arecord -l          # list capture devices; note the card/device numbers
+```
+
+`arecord` captures audio and `fpcalc` (from `libchromaprint-tools`) creates the fingerprint.
+A USB microphone is the simplest input. Set `LISTEN_DEVICE` to the ALSA device shown by
+`arecord -l`, for example `plughw:1,0`; `default` works if ALSA already picks the right one.
+If `arecord -l` shows your mic as card 1, device 0, `plughw:1,0` is usually the right value.
+
+### 2. AcoustID key
+
+Register an application at <https://acoustid.org/new-application> and copy its application
+key (API key) into `.env`. The key is only used for the AcoustID lookup and is never logged.
+
+### 3. Configure `.env`
+
+```env
+LISTEN_ENABLED=1
+ACOUSTID_API_KEY=your-acoustid-application-key
+LISTEN_DEVICE=default          # or plughw:1,0 from `arecord -l`
+LISTEN_SECONDS=10              # sample length, 5-20; default 10
+LISTEN_INTERVAL_SECONDS=20     # gap between samples, 5-120; default 20
+```
+
+Keep `.env` mode `0600` and private. Restart `wiimart` after changing these values
+(`sudo systemctl restart wiimart` on the Pi, or `make sync-env` on macOS).
+`LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
+always work so an armed session can be disarmed.
+
+### 4. NFC tags / UI
+
+With `VINYL_PORT` set (and `VINYL_TOKEN` if configured), two more URLs are available:
+
+- **Start tag:** `http://<pi-lan-ip>:8787/listen/start?t=<VINYL_TOKEN>`
+- **Stop tag:** `http://<pi-lan-ip>:8787/listen/stop?t=<VINYL_TOKEN>`
+
+The web page and Settings page each have **Start listening** / **Stop listening** buttons and
+copy helpers for these URLs. Start clears the manual vinyl selection, arms the session, and shows
+a “Listening…” card until a confident match arrives; repeated ~10-second samples catch each
+song on the album. Stop disarms the session, clears the detected track, and falls straight back
+to WiiM/clock. Transient recognition errors keep the last detected song (or “Listening…”) and
+never flash an unconfirmed match. Audio samples and fingerprints are temporary and deleted after
+each lookup; no audio, fingerprint, or key is logged.
 
 ## Tests
 

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
-from wiim_art.listen import ListenState, listening_track
+from wiim_art.listen import ListenConfig, ListenSession, ListenState, listening_track
 from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.settings import EnvSettingsStore
 from wiim_art.vinyl import VinylOverride
@@ -608,9 +608,22 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         vinyl_token="lan",
         discogs_token=None,
         discogs_username=None,
+        listen_enabled=True,
+        acoustid_api_key="acoustid",
+        listen_device="plughw:1,0",
+        listen_seconds=8,
+        listen_interval_seconds=30,
     )
+    bridges = []
+    real_init = Bridge.__init__
+
+    def recording_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        bridges.append(self)
+
     monkeypatch.setattr(Config, "load", staticmethod(lambda: cfg))
     monkeypatch.setattr("wiim_art.web.VinylWebServer", FakeWebServer)
+    monkeypatch.setattr(Bridge, "__init__", recording_init)
     monkeypatch.setattr(Bridge, "run_forever", lambda self: None)
     from wiim_art.service import main
 
@@ -622,3 +635,12 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
     assert isinstance(web.kwargs["settings_store"], EnvSettingsStore)
     assert callable(web.kwargs["on_clock_style"])
     assert web.kwargs["token"] == "lan"
+
+    assert len(bridges) == 1
+    listen_session = web.kwargs["listen"]
+    assert isinstance(listen_session, ListenSession)
+    assert web.kwargs["listen_enabled"] is True
+    assert listen_session._config == ListenConfig(
+        api_key="acoustid", device="plughw:1,0", seconds=8, interval_seconds=30
+    )
+    assert bridges[0]._listen is listen_session
