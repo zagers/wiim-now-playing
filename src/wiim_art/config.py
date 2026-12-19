@@ -10,6 +10,24 @@ DEFAULT_INSTALLATION_ID = "wiimart"
 DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_CLOCK_STYLE = "basic"
 CLOCK_STYLES = {"basic", "flip", "nixie"}
+DEFAULT_LISTEN_DEVICE = "default"
+DEFAULT_LISTEN_SECONDS = 10
+DEFAULT_LISTEN_INTERVAL_SECONDS = 20
+LISTEN_SECONDS_RANGE = (5, 20)
+LISTEN_INTERVAL_RANGE = (5, 120)
+TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _env_bool(value: object) -> bool:
+    return str(value or "").strip().casefold() in TRUE_VALUES
+
+
+def _bounded_int(value: object, default: int, bounds: tuple[int, int]) -> int:
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(bounds[0], min(parsed, bounds[1]))
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -42,6 +60,11 @@ class Config:
     vinyl_bind: str = "127.0.0.1"
     vinyl_port: int | None = None
     vinyl_token: str | None = None
+    listen_enabled: bool = False
+    acoustid_api_key: str | None = None
+    listen_device: str = DEFAULT_LISTEN_DEVICE
+    listen_seconds: int = DEFAULT_LISTEN_SECONDS
+    listen_interval_seconds: int = DEFAULT_LISTEN_INTERVAL_SECONDS
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
@@ -80,6 +103,22 @@ class Config:
         discogs_username = (values.get("DISCOGS_USERNAME") or "").strip() or None
         vinyl_bind = (values.get("VINYL_BIND") or "127.0.0.1").strip() or "127.0.0.1"
         vinyl_token = (values.get("VINYL_TOKEN") or "").strip() or None
+        listen_enabled = _env_bool(values.get("LISTEN_ENABLED"))
+        acoustid_api_key = (values.get("ACOUSTID_API_KEY") or "").strip() or None
+        listen_device = (
+            (values.get("LISTEN_DEVICE") or DEFAULT_LISTEN_DEVICE).strip()
+            or DEFAULT_LISTEN_DEVICE
+        )
+        listen_seconds = _bounded_int(
+            values.get("LISTEN_SECONDS") or DEFAULT_LISTEN_SECONDS,
+            DEFAULT_LISTEN_SECONDS,
+            LISTEN_SECONDS_RANGE,
+        )
+        listen_interval_seconds = _bounded_int(
+            values.get("LISTEN_INTERVAL_SECONDS") or DEFAULT_LISTEN_INTERVAL_SECONDS,
+            DEFAULT_LISTEN_INTERVAL_SECONDS,
+            LISTEN_INTERVAL_RANGE,
+        )
 
         return cls(
             wiim_host=values.get("WIIM_HOST") or DEFAULT_WIIM_HOST,
@@ -95,4 +134,9 @@ class Config:
             vinyl_bind=vinyl_bind,
             vinyl_port=vinyl_port,
             vinyl_token=vinyl_token,
+            listen_enabled=listen_enabled,
+            acoustid_api_key=acoustid_api_key,
+            listen_device=listen_device,
+            listen_seconds=listen_seconds,
+            listen_interval_seconds=listen_interval_seconds,
         )

@@ -16,6 +16,11 @@ KEYS = (
     "VINYL_BIND",
     "VINYL_PORT",
     "VINYL_TOKEN",
+    "LISTEN_ENABLED",
+    "ACOUSTID_API_KEY",
+    "LISTEN_DEVICE",
+    "LISTEN_SECONDS",
+    "LISTEN_INTERVAL_SECONDS",
 )
 
 
@@ -115,4 +120,44 @@ def test_config_vinyl_defaults_when_unset(tmp_path: Path):
     assert config.vinyl_bind == "127.0.0.1"
     assert config.vinyl_port is None
     assert config.vinyl_token is None
+
+
+def test_config_loads_listen_defaults_and_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    base = "TIDBYT_DEVICE_ID=test-device\nTIDBYT_API_TOKEN=test-token\n"
+    env.write_text(base)
+    config = Config.load(env)
+    assert config.listen_enabled is False
+    assert config.acoustid_api_key is None
+    assert config.listen_device == "default"
+    assert config.listen_seconds == 10
+    assert config.listen_interval_seconds == 20
+
+    env.write_text(
+        base
+        + "LISTEN_ENABLED=1\n"
+        + "ACOUSTID_API_KEY=key\n"
+        + "LISTEN_DEVICE=plughw:1,0\n"
+        + "LISTEN_SECONDS=8\n"
+        + "LISTEN_INTERVAL_SECONDS=30\n"
+    )
+    config = Config.load(env)
+    assert config.listen_enabled is True
+    assert config.acoustid_api_key == "key"
+    assert config.listen_device == "plughw:1,0"
+    assert config.listen_seconds == 8
+    assert config.listen_interval_seconds == 30
+
+
+def test_config_clamps_out_of_range_listen_numbers(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "LISTEN_SECONDS=99\n"
+        "LISTEN_INTERVAL_SECONDS=1\n"
+    )
+    config = Config.load(env)
+    assert config.listen_seconds == 20
+    assert config.listen_interval_seconds == 5
 

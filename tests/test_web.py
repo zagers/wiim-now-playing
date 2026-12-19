@@ -344,7 +344,11 @@ def test_web_settings_api_requires_token(tmp_path: Path):
     try:
         assert _request(server.port, "GET", "/api/settings")[0] == 403
         assert _request(server.port, "POST", "/api/settings", _valid_settings())[0] == 403
-        assert store.read() == _valid_settings()
+        current = store.read()
+        for key, value in _valid_settings().items():
+            assert current[key] == value
+        for key in ("LISTEN_ENABLED", "ACOUSTID_API_KEY", "LISTEN_DEVICE", "LISTEN_SECONDS", "LISTEN_INTERVAL_SECONDS"):
+            assert current[key] == ""
     finally:
         server.stop()
 
