@@ -5,7 +5,7 @@ import json
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
@@ -34,7 +34,9 @@ INDEX_HTML = """<!doctype html>
   #status { margin-bottom:12px; color:#bbb; }
   #toast { margin: 0 0 12px; color:#8fe3a2; min-height:1.2em; font-size:13px; }
   .small { color:#888; font-size:12px; margin-top:16px; word-break:break-all; }
+  .toplink { float:right; font-size:14px; color:#8fd7ff; }
 </style>
+<a class="toplink" href="/settings">Settings</a>
 <h1>Now Spinning</h1>
 <div id="status">Loading...</div>
 <div id="toast"></div>
@@ -245,6 +247,20 @@ load();
 </script>
 """
 
+def _token_href(path: str, token: str | None) -> str:
+    if not token:
+        return path
+    return f"{path}?t={html.escape(quote(token, safe=''), quote=True)}"
+
+
+def _index_html(token: str | None) -> str:
+    return INDEX_HTML.replace('href="/settings"', f'href="{_token_href("/settings", token)}"')
+
+
+def _settings_html(token: str | None) -> str:
+    return SETTINGS_HTML.replace('href="/"', f'href="{_token_href("/", token)}"')
+
+
 class VinylWebServer:
     def __init__(
         self,
@@ -414,7 +430,9 @@ class VinylWebServer:
                 if outer.settings_store is None:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "settings not configured"})
                     return
-                self._send_html(HTTPStatus.OK, SETTINGS_HTML)
+                self._send_html(
+                    HTTPStatus.OK, _settings_html((query.get("t") or [None])[0])
+                )
 
             def _handle_settings_api_get(self, query: dict[str, list[str]]) -> None:
                 if not outer._authorized(self, query):
@@ -473,7 +491,9 @@ class VinylWebServer:
                     if not outer._authorized(self, query):
                         self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                         return
-                    self._send_html(HTTPStatus.OK, INDEX_HTML)
+                    self._send_html(
+                        HTTPStatus.OK, _index_html((query.get("t") or [None])[0])
+                    )
                     return
                 if parsed.path == "/settings":
                     self._handle_settings_get(query)

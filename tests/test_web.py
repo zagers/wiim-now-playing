@@ -102,6 +102,7 @@ def test_web_search_and_index():
         assert b"Now Spinning" in data
         assert b"withToken('/api/status')" in data
         assert b"withToken('/api/search" in data
+        assert b'href="/settings"' in data
         assert b"Copy Play URL" in data
         assert b"Copy Clear URL" in data
         assert b"nfcPlayUrl" in data
@@ -153,6 +154,28 @@ def _valid_settings() -> dict:
         "VINYL_PORT": "8787",
         "VINYL_TOKEN": "vinyl",
     }
+
+
+def test_web_index_links_settings_with_token(tmp_path: Path):
+    server = VinylWebServer(
+        VinylOverride(),
+        FakeDiscogs(),
+        bind="127.0.0.1",
+        port=0,
+        token="secret",
+        settings_store=EnvSettingsStore(tmp_path / ".env"),
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/?t=secret")
+        assert status == 200
+        assert b'href="/settings?t=secret"' in data
+
+        status, _, data = _request(server.port, "GET", "/settings?t=secret")
+        assert status == 200
+        assert b'href="/?t=secret"' in data
+    finally:
+        server.stop()
 
 
 def test_web_settings_page_and_api(tmp_path: Path):

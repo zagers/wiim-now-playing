@@ -262,6 +262,21 @@ Once the web picker works, you can add NFC tags (e.g. NTAG213/215 stickers) to s
 Write the URL to a tag with an app like NFC Tools (iOS/Android). Use a stable Pi IP/hostname.
 Your phone must be on the same LAN. The picker also shows the URL format as a reminder.
 
+### 4. Browser settings
+
+Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings**
+(the link keeps the token). This page edits the same values as `.env`:
+
+- **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
+- All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
+  On the Pi, run `sudo systemctl restart wiimart`.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
+  Leave a secret blank to keep its current value.
+- Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
+
+The web server starts whenever `VINYL_PORT` is set, even if `DISCOGS_TOKEN` is missing, so you can
+use this page to repair the configuration. Search and play stay disabled until Discogs is configured.
+
 ## Tests
 
 ```sh
