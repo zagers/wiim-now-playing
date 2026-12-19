@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
+from .config import DEFAULT_INSTALLATION_ID
 from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
@@ -171,6 +173,8 @@ SETTINGS_HTML = """<!doctype html>
   .group { background:#1b1b1b; border-radius:14px; padding:14px; margin:14px 0; }
   h2 { font-size:16px; margin:0 0 10px; color:#2bd9c3; }
   label { display:block; margin:10px 0 4px; font-size:13px; color:#bbb; }
+  label.reveal { display:flex; align-items:center; gap:8px; margin-top:14px; }
+  label.reveal input { width:auto; }
   input, select { width:100%; box-sizing:border-box; font-size:16px; padding:10px; border-radius:8px; border:1px solid #444; background:#111; color:#eee; }
   button { font-size:16px; padding:10px 16px; border-radius:8px; border:0; background:#2bd9c3; color:#111; font-weight:700; margin-top:12px; }
   .hint { color:#888; font-size:12px; margin-top:4px; }
@@ -182,11 +186,12 @@ SETTINGS_HTML = """<!doctype html>
   <p><a href="/">← Back to Now Spinning</a></p>
   <div id="msg"></div>
   <form id="settings">
+    <label class="reveal"><input type="checkbox" id="reveal"> Reveal secrets</label>
     <div class="group">
       <h2>WiiM / TidByt</h2>
       <label>WIIM_HOST</label><input name="WIIM_HOST">
       <label>TIDBYT_DEVICE_ID</label><input name="TIDBYT_DEVICE_ID">
-      <label>TIDBYT_API_TOKEN</label><input name="TIDBYT_API_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>TIDBYT_API_TOKEN</label><input name="TIDBYT_API_TOKEN" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
       <label>TIDBYT_INSTALLATION_ID</label><input name="TIDBYT_INSTALLATION_ID">
       <label>POLL_SECONDS</label><input name="POLL_SECONDS" inputmode="decimal">
     </div>
@@ -198,11 +203,11 @@ SETTINGS_HTML = """<!doctype html>
     </div>
     <div class="group">
       <h2>Discogs / Vinyl</h2>
-      <label>DISCOGS_TOKEN</label><input name="DISCOGS_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>DISCOGS_TOKEN</label><input name="DISCOGS_TOKEN" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
       <label>DISCOGS_USERNAME</label><input name="DISCOGS_USERNAME">
       <label>VINYL_BIND</label><input name="VINYL_BIND">
       <label>VINYL_PORT</label><input name="VINYL_PORT" inputmode="numeric">
-      <label>VINYL_TOKEN</label><input name="VINYL_TOKEN" type="password" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>VINYL_TOKEN</label><input name="VINYL_TOKEN" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
     </div>
     <button type="submit">Save Settings</button>
   </form>
@@ -220,6 +225,12 @@ function setMessage(text, isError) {
   msg.textContent = text;
   msg.className = isError ? 'error' : '';
 }
+const reveal = document.getElementById('reveal');
+reveal.addEventListener('change', () => {
+  for (const input of form.querySelectorAll('[data-secret]')) {
+    input.type = reveal.checked ? 'text' : 'password';
+  }
+});
 async function load() {
   const r = await fetch(api('/api/settings'));
   if (!r.ok) { setMessage('Could not load settings: HTTP ' + r.status, true); return; }
@@ -238,9 +249,8 @@ form.addEventListener('submit', async (e) => {
   const r = await fetch(api('/api/settings'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body:JSON.stringify(values)});
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { setMessage(data.error || ('Save failed: HTTP ' + r.status), true); return; }
-  const lines = ['Saved to .env.'];
-  if (data.clock_applied) lines.push('Clock style applied immediately.');
-  if (data.restart_required) lines.push('Restart wiimart to apply the other changes.');
+  const lines = [data.message || 'Saved to .env.'];
+  for (const warning of (data.warnings || [])) lines.push('Warning: ' + warning);
   setMessage(lines.join('\\n'), false);
 });
 load();
@@ -253,8 +263,17 @@ def _token_href(path: str, token: str | None) -> str:
     return f"{path}?t={html.escape(quote(token, safe=''), quote=True)}"
 
 
-def _index_html(token: str | None) -> str:
-    return INDEX_HTML.replace('href="/settings"', f'href="{_token_href("/settings", token)}"')
+def _index_html(token: str | None, discogs_configured: bool = True) -> str:
+    page = INDEX_HTML.replace('href="/settings"', f'href="{_token_href("/settings", token)}"')
+    if not discogs_configured:
+        page = page.replace(
+            '<button id="search">Search</button>',
+            '<button id="search" disabled>Search</button>',
+        ).replace(
+            '<div id="status">Loading...</div>',
+            '<div id="status">Discogs not configured — open Settings to add a token.</div>',
+        )
+    return page
 
 
 def _settings_html(token: str | None) -> str:
@@ -409,8 +428,8 @@ class VinylWebServer:
                     poll = float(values["POLL_SECONDS"] or "2")
                 except ValueError:
                     return None, "POLL_SECONDS must be a number", False
-                if poll < 2.0:
-                    return None, "POLL_SECONDS must be at least 2", False
+                if not math.isfinite(poll) or not 2.0 <= poll <= 86400.0:
+                    return None, "POLL_SECONDS must be between 2 and 86400", False
                 if values["CLOCK_STYLE"] not in {"basic", "flip", "nixie"}:
                     return None, "CLOCK_STYLE must be basic, flip, or nixie", False
                 raw_port = values["VINYL_PORT"]
@@ -454,15 +473,57 @@ class VinylWebServer:
                 if error or values is None:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": error or "invalid settings"})
                     return
+
+                current = outer.settings_store.read()
+                warnings: list[str] = []
+                changes: dict[str, object] = {}
+                for key in KNOWN_KEYS:
+                    if values[key] == current.get(key, ""):
+                        continue
+                    if key in SECRET_KEYS:
+                        changes[key] = {"changed": True}
+                    else:
+                        changes[key] = {"from": current.get(key, ""), "to": values[key]}
+                if (
+                    values["TIDBYT_INSTALLATION_ID"]
+                    != (current.get("TIDBYT_INSTALLATION_ID") or DEFAULT_INSTALLATION_ID)
+                ):
+                    warnings.append(
+                        "TIDBYT_INSTALLATION_ID changed; keep wiimart unless the new ID is valid."
+                    )
+
                 outer.settings_store.update(values)
-                if clock_changed and outer._on_clock_style:
-                    try:
-                        outer._on_clock_style(values["CLOCK_STYLE"])
-                    except Exception:
-                        pass
+                clock_applied = False
+                if clock_changed:
+                    if outer._on_clock_style:
+                        try:
+                            applied = outer._on_clock_style(values["CLOCK_STYLE"])
+                            clock_applied = True if applied is None else bool(applied)
+                        except Exception as exc:
+                            warnings.append(
+                                "CLOCK_STYLE saved but could not be applied live: "
+                                + type(exc).__name__
+                            )
+                    else:
+                        warnings.append("CLOCK_STYLE saved but live refresh is unavailable")
+
+                non_clock_changed = any(key != "CLOCK_STYLE" for key in changes)
+                if clock_changed and clock_applied and not non_clock_changed:
+                    message = "Clock style applied immediately."
+                else:
+                    message = "Saved to .env — restart wiimart to apply."
+                restart_required = bool(non_clock_changed or (clock_changed and not clock_applied))
                 self._send_json(
                     HTTPStatus.OK,
-                    {"ok": True, "restart_required": True, "clock_applied": bool(clock_changed and outer._on_clock_style)},
+                    {
+                        "ok": True,
+                        "restart_required": restart_required,
+                        "clock_applied": clock_applied,
+                        "message": message,
+                        "warnings": warnings,
+                        "path": str(outer.settings_store.path),
+                        "changes": changes,
+                    },
                 )
 
             def _handle_clear(self, query: dict[str, list[str]]) -> None:
@@ -492,7 +553,11 @@ class VinylWebServer:
                         self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                         return
                     self._send_html(
-                        HTTPStatus.OK, _index_html((query.get("t") or [None])[0])
+                        HTTPStatus.OK,
+                        _index_html(
+                            (query.get("t") or [None])[0],
+                            discogs_configured=outer.discogs is not None,
+                        ),
                     )
                     return
                 if parsed.path == "/settings":

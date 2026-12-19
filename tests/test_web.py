@@ -227,6 +227,9 @@ def test_web_settings_validation_rejects_bad_values_without_writing(tmp_path: Pa
         port = server.port
         bad_values = [
             {**_valid_settings(), "POLL_SECONDS": "1"},
+            {**_valid_settings(), "POLL_SECONDS": "nan"},
+            {**_valid_settings(), "POLL_SECONDS": "inf"},
+            {**_valid_settings(), "POLL_SECONDS": "100000"},
             {**_valid_settings(), "CLOCK_STYLE": "bogus"},
             {**_valid_settings(), "TIDBYT_DEVICE_ID": ""},
             {**_valid_settings(), "TIDBYT_API_TOKEN": ""},
@@ -237,6 +240,139 @@ def test_web_settings_validation_rejects_bad_values_without_writing(tmp_path: Pa
             assert status == 400
             assert "error" in json.loads(data)
         assert store.read()["CLOCK_STYLE"] == "basic"
+    finally:
+        server.stop()
+
+
+def test_web_settings_warns_when_installation_id_changes(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("TIDBYT_INSTALLATION_ID=wiimart\nCLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=store,
+    )
+    server.start()
+    try:
+        values = {**_valid_settings(), "CLOCK_STYLE": "basic", "TIDBYT_INSTALLATION_ID": "custom"}
+        status, _, data = _request(server.port, "POST", "/api/settings?t=secret", values)
+        assert status == 200
+        payload = json.loads(data)
+        assert any("TIDBYT_INSTALLATION_ID" in w for w in payload["warnings"])
+        assert store.read()["TIDBYT_INSTALLATION_ID"] == "custom"
+    finally:
+        server.stop()
+
+
+def test_web_settings_clock_only_change_needs_no_restart(tmp_path: Path):
+    env = tmp_path / ".env"
+    values = _valid_settings()
+    env.write_text("\n".join(f"{k}={v}" for k, v in {**values, "CLOCK_STYLE": "basic"}.items()) + "\n")
+    applied = []
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=EnvSettingsStore(env),
+        on_clock_style=lambda style: applied.append(style) or True,
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "POST", "/api/settings?t=secret", values)
+        assert status == 200
+        payload = json.loads(data)
+        assert applied == ["flip"]
+        assert payload["clock_applied"] is True
+        assert payload["restart_required"] is False
+        assert payload["message"] == "Clock style applied immediately."
+    finally:
+        server.stop()
+
+
+def test_web_settings_reports_failed_live_clock_apply(tmp_path: Path):
+    env = tmp_path / ".env"
+    values = _valid_settings()
+    env.write_text("\n".join(f"{k}={v}" for k, v in {**values, "CLOCK_STYLE": "basic"}.items()) + "\n")
+
+    def fail(style):
+        raise RuntimeError("bridge unavailable")
+
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=EnvSettingsStore(env), on_clock_style=fail,
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "POST", "/api/settings?t=secret", values)
+        assert status == 200
+        payload = json.loads(data)
+        assert payload["clock_applied"] is False
+        assert payload["restart_required"] is True
+        assert any("could not be applied live" in w for w in payload["warnings"])
+        assert EnvSettingsStore(env).read()["CLOCK_STYLE"] == "flip"
+    finally:
+        server.stop()
+
+
+def test_web_settings_returns_changes_and_target_path(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("WIIM_HOST=old.local\nTIDBYT_API_TOKEN=old-secret\n")
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=EnvSettingsStore(env),
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "POST", "/api/settings?t=secret", _valid_settings())
+        assert status == 200
+        payload = json.loads(data)
+        assert payload["path"] == str(env)
+        assert payload["changes"]["WIIM_HOST"] == {"from": "old.local", "to": "wiim.local"}
+        assert payload["changes"]["TIDBYT_API_TOKEN"] == {"changed": True}
+        assert "old-secret" not in data.decode()
+    finally:
+        server.stop()
+
+
+def test_web_settings_api_requires_token(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("\n".join(f"{k}={v}" for k, v in _valid_settings().items()) + "\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=store,
+    )
+    server.start()
+    try:
+        assert _request(server.port, "GET", "/api/settings")[0] == 403
+        assert _request(server.port, "POST", "/api/settings", _valid_settings())[0] == 403
+        assert store.read() == _valid_settings()
+    finally:
+        server.stop()
+
+
+def test_web_settings_has_reveal_toggle(tmp_path: Path):
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
+        token="secret", settings_store=EnvSettingsStore(tmp_path / ".env"),
+    )
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/settings?t=secret")
+        assert status == 200
+        assert data.count(b'data-secret="1"') == 3
+        assert b'id="reveal"' in data
+        assert b'type="checkbox"' in data
+    finally:
+        server.stop()
+
+
+def test_web_index_marks_search_disabled_without_discogs():
+    server = VinylWebServer(VinylOverride(), None, bind="127.0.0.1", port=0)
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/")
+        assert status == 200
+        assert b"Discogs not configured" in data
+        assert b'id="search" disabled' in data
     finally:
         server.stop()
 
