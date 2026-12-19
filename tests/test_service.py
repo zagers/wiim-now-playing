@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
+from wiim_art.listen import ListenState, listening_track
 from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.settings import EnvSettingsStore
 from wiim_art.vinyl import VinylOverride
@@ -141,6 +142,99 @@ def test_vinyl_override_pushes_and_skips_wiim():
     assert tid.pushed[-1] == b"Vinyl:Nevermind"
     # still shows vinyl, not WiiM
     assert b.tick(now=2) is False
+
+
+class FakeListen:
+    def __init__(self, state: ListenState):
+        self.state = state
+
+    def snapshot(self) -> ListenState:
+        return self.state
+
+
+def _detected_track(title="Detected"):
+    return Track(title, "Artist", "Album", None, "Detected", True, True, 0, 0, "mbid:1")
+
+
+def test_armed_listening_shows_placeholder_ahead_of_vinyl_and_wiiM():
+    tid = FakeTidbyt()
+    vinyl = VinylOverride()
+    vinyl.set(_track("Vinyl"))
+    listen = FakeListen(ListenState(enabled=True, status="listening"))
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        vinyl=vinyl,
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == "Listening…".encode()
+
+
+def test_detected_track_shows_instead_of_placeholder():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Detected"
+
+
+def test_disarmed_listening_preserves_vinyl_priority():
+    tid = FakeTidbyt()
+    vinyl = VinylOverride()
+    vinyl.set(_track("Vinyl"))
+    listen = FakeListen(ListenState(enabled=False))
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        vinyl=vinyl,
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Vinyl"
+
+
+def test_disabling_listening_returns_to_idle_clock_immediately():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(None),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Detected"
+
+    listen.state = ListenState(enabled=False)
+    assert bridge.tick(now=10) is True
+    assert tid.pushed[-1] == b"idle"
 
 
 def test_cleared_vinyl_override_falls_back_to_idle_clock():

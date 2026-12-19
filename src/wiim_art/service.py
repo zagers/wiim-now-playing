@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .config import CLOCK_STYLES, ROOT
 from .covers import CoverCache, fetch_cover, lookup_cover
+from .listen import listening_track
 from .render import render
 from .tidbyt import TidbytClient
 from .wiim import Track, WiimClient, WiimError
@@ -64,6 +65,7 @@ class Bridge:
         clock=time.monotonic,
         clock_style: str = "basic",
         vinyl=None,
+        listen=None,
     ) -> None:
         self._wiim = wiim
         self._tidbyt = tidbyt
@@ -72,8 +74,10 @@ class Bridge:
         self._clock = clock
         self.clock_style = clock_style
         self._vinyl = vinyl
+        self._listen = listen
         self._wake = threading.Event()
         self._was_vinyl_override = False
+        self._was_listening = False
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -127,6 +131,16 @@ class Bridge:
     def _note_success(self) -> None:
         self._failure_count = 0
         self._backoff_until = 0.0
+
+    def _force_refresh(self) -> None:
+        """Bypass grace/debounce so an explicit override change renders now."""
+
+        self._pending_key = None
+        self._pending_since = None
+        self._last_key = None
+        self._idle_since = 0.0
+        self._last_idle_minute = None
+        self._last_image = None
 
     def _render(self, track: Track | None, cover: bytes | None) -> bytes:
         try:
@@ -233,6 +247,18 @@ class Bridge:
         now = self._clock() if now is None else now
         if now < self._backoff_until:
             return False
+        listen_state = self._listen.snapshot() if self._listen is not None else None
+        if listen_state is not None and listen_state.enabled:
+            self._was_listening = True
+            self._was_vinyl_override = False
+            self._paused_since = None
+            return self._tick_track(
+                listen_state.detected_track or listening_track(), now
+            )
+        if self._was_listening:
+            self._was_listening = False
+            self._paused_since = None
+            self._force_refresh()
         override = self._vinyl.get() if self._vinyl is not None else None
         if override is not None:
             self._was_vinyl_override = True
@@ -241,12 +267,7 @@ class Bridge:
         if self._was_vinyl_override:
             # Vinyl was cleared; force immediate refresh back to WiiM/clock.
             self._was_vinyl_override = False
-            self._pending_key = None
-            self._pending_since = None
-            self._last_key = None
-            self._idle_since = 0.0  # bypass idle grace on explicit clear
-            self._last_idle_minute = None
-            self._last_image = None
+            self._force_refresh()
         try:
             track = self._wiim.get_state()
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
