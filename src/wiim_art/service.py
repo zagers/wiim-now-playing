@@ -3,11 +3,13 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from .config import CLOCK_STYLES, ROOT
 from .covers import CoverCache, fetch_cover, lookup_cover
 from .render import render
 from .tidbyt import TidbytClient
@@ -61,6 +63,7 @@ class Bridge:
         renderer=render,
         clock=time.monotonic,
         clock_style: str = "basic",
+        vinyl=None,
     ) -> None:
         self._wiim = wiim
         self._tidbyt = tidbyt
@@ -68,6 +71,9 @@ class Bridge:
         self._renderer = renderer
         self._clock = clock
         self.clock_style = clock_style
+        self._vinyl = vinyl
+        self._wake = threading.Event()
+        self._was_vinyl_override = False
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -84,6 +90,25 @@ class Bridge:
         self._cover_missing = False
         self._failure_count = 0
         self._backoff_until = 0.0
+
+    def request_wake(self) -> None:
+        self._wake.set()
+
+    def set_clock_style(self, style: str) -> bool:
+        """Apply a new clock style to the running bridge and refresh now."""
+        normalized = str(style or "").strip().lower()
+        if normalized not in CLOCK_STYLES or normalized == self.clock_style:
+            return False
+        self.clock_style = normalized
+        self._last_key = None
+        self._last_image = None
+        self._last_idle_minute = None
+        self._idle_since = 0.0  # bypass idle grace for an immediate refresh
+        self._paused_since = None
+        self._pending_key = None
+        self._pending_since = None
+        self.request_wake()
+        return True
 
     def _state_key(self, track: Track) -> tuple:
         return (
@@ -208,6 +233,20 @@ class Bridge:
         now = self._clock() if now is None else now
         if now < self._backoff_until:
             return False
+        override = self._vinyl.get() if self._vinyl is not None else None
+        if override is not None:
+            self._was_vinyl_override = True
+            self._paused_since = None
+            return self._tick_track(override, now)
+        if self._was_vinyl_override:
+            # Vinyl was cleared; force immediate refresh back to WiiM/clock.
+            self._was_vinyl_override = False
+            self._pending_key = None
+            self._pending_since = None
+            self._last_key = None
+            self._idle_since = 0.0  # bypass idle grace on explicit clear
+            self._last_idle_minute = None
+            self._last_image = None
         try:
             track = self._wiim.get_state()
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
@@ -233,7 +272,8 @@ class Bridge:
         LOG.info("Watching WiiM; polling every %.1fs", self.poll_seconds)
         while True:
             self.tick()
-            time.sleep(self.poll_seconds)
+            self._wake.wait(timeout=self.poll_seconds)
+            self._wake.clear()
 
 
 def configure_logging(verbose: bool, log_file: Path | None = None) -> None:
@@ -282,6 +322,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     from .config import Config
+    from .discogs import DiscogsClient
+    from .vinyl import VinylOverride
+    from .web import VinylWebServer
 
     args = _build_parser().parse_args(argv)
     configure_logging(args.verbose, args.log_file)
@@ -301,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
         config.tidbyt_installation_id,
     )
 
+    vinyl = VinylOverride()
+
     if args.dry_run:
         try:
             track = wiim.get_state()
@@ -310,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         cover = cover_for(track, covers) if track is not None else None
         png = render(track, cover, clock_style=getattr(config, "clock_style", "basic"))
         args.preview.write_bytes(png)
-        LOG.info("Wrote preview to %s", args.preview)
+        LOG.info("Saved preview to %s", args.preview)
         return 0
 
     bridge = Bridge(
@@ -318,8 +363,36 @@ def main(argv: list[str] | None = None) -> int:
         tidbyt,
         covers,
         clock_style=getattr(config, "clock_style", "basic"),
+        vinyl=vinyl,
     )
     bridge.poll_seconds = config.poll_seconds
+
+    vinyl_port = getattr(config, "vinyl_port", None)
+    if vinyl_port:
+        from .settings import EnvSettingsStore
+
+        env_path = Path(".env")
+        if not env_path.exists():
+            env_path = ROOT / ".env"
+        discogs_token = getattr(config, "discogs_token", None)
+        discogs = None
+        if discogs_token:
+            discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
+        else:
+            LOG.warning("DISCOGS_TOKEN is missing; vinyl search/play disabled, settings still available")
+        web = VinylWebServer(
+            vinyl,
+            discogs,
+            bind=getattr(config, "vinyl_bind", "127.0.0.1"),
+            port=vinyl_port,
+            token=getattr(config, "vinyl_token", None),
+            on_change=bridge.request_wake,
+            settings_store=EnvSettingsStore(env_path),
+            on_clock_style=bridge.set_clock_style,
+        )
+        web.start()
+        LOG.info("Web control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
+
     if args.once:
         return 0 if bridge.tick() else 1
     try:
@@ -327,7 +400,6 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         LOG.info("Stopped")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

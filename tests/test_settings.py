@@ -1,0 +1,152 @@
+import os
+import stat
+import threading
+from pathlib import Path
+
+import wiim_art.settings as settings
+from wiim_art.settings import EnvSettingsStore
+
+KNOWN_KEYS = [
+    "WIIM_HOST",
+    "TIDBYT_DEVICE_ID",
+    "TIDBYT_API_TOKEN",
+    "TIDBYT_INSTALLATION_ID",
+    "POLL_SECONDS",
+    "CLOCK_STYLE",
+    "DISCOGS_TOKEN",
+    "DISCOGS_USERNAME",
+    "VINYL_BIND",
+    "VINYL_PORT",
+    "VINYL_TOKEN",
+]
+
+
+def test_read_returns_known_keys_with_empty_missing_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "# comment\n"
+        "WIIM_HOST=wiim.local\n"
+        "CLOCK_STYLE=flip\n"
+        "UNKNOWN=keep\n"
+    )
+
+    values = EnvSettingsStore(env).read()
+
+    assert values["WIIM_HOST"] == "wiim.local"
+    assert values["CLOCK_STYLE"] == "flip"
+    assert set(values) == set(KNOWN_KEYS)
+    assert values["TIDBYT_DEVICE_ID"] == ""
+
+
+def test_update_preserves_comments_unknown_keys_and_appends_missing(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "# keep me\n"
+        "WIIM_HOST=old.local\n"
+        "UNKNOWN=keep\n"
+    )
+    store = EnvSettingsStore(env)
+
+    result = store.update(
+        {
+            "WIIM_HOST": "new.local",
+            "TIDBYT_DEVICE_ID": "device",
+            "TIDBYT_API_TOKEN": "token",
+            "TIDBYT_INSTALLATION_ID": "wiimart",
+            "POLL_SECONDS": "2",
+            "CLOCK_STYLE": "nixie",
+            "DISCOGS_TOKEN": "discogs",
+            "DISCOGS_USERNAME": "user",
+            "VINYL_BIND": "0.0.0.0",
+            "VINYL_PORT": "8787",
+            "VINYL_TOKEN": "vinyl",
+        }
+    )
+
+    text = env.read_text()
+    assert "# keep me\n" in text
+    assert "UNKNOWN=keep\n" in text
+    assert "WIIM_HOST=new.local\n" in text
+    assert "TIDBYT_DEVICE_ID=device\n" in text
+    assert "CLOCK_STYLE=nixie\n" in text
+    assert result["WIIM_HOST"] == "new.local"
+    assert result["VINYL_TOKEN"] == "vinyl"
+    assert store.read()["DISCOGS_TOKEN"] == "discogs"
+
+
+def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_API_TOKEN=old-tidbyt\n"
+        "DISCOGS_TOKEN=old-discogs\n"
+        "VINYL_TOKEN=old-vinyl\n"
+    )
+    store = EnvSettingsStore(env)
+
+    result = store.update(
+        {
+            "TIDBYT_API_TOKEN": "",
+            "DISCOGS_TOKEN": "",
+            "VINYL_TOKEN": "",
+            "CLOCK_STYLE": "basic",
+        }
+    )
+
+    text = env.read_text()
+    assert "TIDBYT_API_TOKEN=old-tidbyt\n" in text
+    assert "DISCOGS_TOKEN=old-discogs\n" in text
+    assert "VINYL_TOKEN=old-vinyl\n" in text
+    assert result["TIDBYT_API_TOKEN"] == "old-tidbyt"
+    assert result["DISCOGS_TOKEN"] == "old-discogs"
+    assert result["VINYL_TOKEN"] == "old-vinyl"
+
+
+def test_update_preserves_env_file_mode(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    os.chmod(env, 0o600)
+
+    EnvSettingsStore(env).update({"CLOCK_STYLE": "flip"})
+
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert EnvSettingsStore(env).read()["CLOCK_STYLE"] == "flip"
+
+
+def test_concurrent_updates_do_not_collide_on_temp_file(
+    tmp_path: Path, monkeypatch
+):
+    env = tmp_path / ".env"
+    env.write_text("")
+    store = EnvSettingsStore(env)
+    replaced = []
+    original_replace = settings.os.replace
+
+    def record_replace(src, dst):
+        replaced.append(Path(src).name)
+        return original_replace(src, dst)
+
+    monkeypatch.setattr(settings.os, "replace", record_replace)
+
+    keys = ["WIIM_HOST", "TIDBYT_DEVICE_ID", "POLL_SECONDS", "CLOCK_STYLE"]
+    base = {key: f"base-{key}" for key in settings.KNOWN_KEYS if key not in settings.SECRET_KEYS}
+    threads = [
+        threading.Thread(
+            target=store.update, args=({**base, key: f"value-{key}"},)
+        )
+        for key in keys
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(replaced) == len(keys)
+    assert len(set(replaced)) == len(keys)
+    final = store.read()
+    for key in settings.KNOWN_KEYS:
+        if key in settings.SECRET_KEYS:
+            assert final[key] == ""
+        elif key in keys:
+            assert final[key] in {f"base-{key}", f"value-{key}"}
+        else:
+            assert final[key] == f"base-{key}"
