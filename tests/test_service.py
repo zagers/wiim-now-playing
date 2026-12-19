@@ -152,8 +152,8 @@ def test_cleared_vinyl_override_falls_back_to_idle_clock():
     assert b.tick(now=0) is True
     assert tid.pushed[-1] == b"vinyl"
     vinyl.clear()
-    assert b.tick(now=10.0) is False  # idle grace
-    assert b.tick(now=40.0) is True
+    # explicit clear should return immediately (no idle grace wait)
+    assert b.tick(now=10.0) is True
     assert tid.pushed[-1] == b"idle"
 
 

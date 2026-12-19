@@ -61,10 +61,27 @@ def test_web_play_clear_and_status_endpoints():
         assert json.loads(data)["active"] is True
         assert json.loads(data)["title"] == "Nevermind"
 
-        # clear via GET with token (NFC-friendly)
-        status, _, _ = _request(port, "GET", "/clear?t=secret")
+        # play via GET (NFC-friendly) returns mobile HTML
+        status, ctype, data = _request(port, "GET", "/play?release_id=249504&t=secret")
         assert status == 200
+        assert "text/html" in (ctype or "")
+        assert b"Nevermind" in data
+        assert b"Nirvana" in data
+        assert b"249504" in data
+        assert vinyl.get().track_id == "discogs:249504"
+
+        # clear via GET with token (NFC-friendly) returns mobile HTML
+        status, ctype, data = _request(port, "GET", "/clear?t=secret")
+        assert status == 200
+        assert "text/html" in (ctype or "")
+        assert b"Cleared" in data
         assert vinyl.get() is None
+
+        # POST clear returns JSON for API clients
+        status, ctype, data = _request(port, "POST", "/api/clear?t=secret")
+        assert status == 200
+        assert "application/json" in (ctype or "")
+        assert json.loads(data)["ok"] is True
     finally:
         server.stop()
 

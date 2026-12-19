@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import threading
 from http import HTTPStatus
@@ -128,6 +129,31 @@ refreshStatus();
 """
 
 
+def _page(title: str, body: str, accent: str = "#2bd9c3") -> str:
+    return """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+  body {{ font-family:-apple-system,system-ui,sans-serif; margin:0; background:#111; color:#eee; }}
+  .wrap {{ max-width:560px; margin:0 auto; padding:24px 18px; }}
+  .badge {{ display:inline-block; padding:6px 10px; border-radius:999px; background:{accent}; color:#111; font-weight:700; font-size:13px; margin-bottom:14px; }}
+  h1 {{ margin:0 0 8px; font-size:28px; line-height:1.15; }}
+  p {{ margin:0 0 10px; color:#bbb; font-size:16px; line-height:1.4; }}
+  .card {{ background:#1b1b1b; border-radius:14px; padding:16px; margin-top:14px; }}
+  .label {{ color:#888; font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px; }}
+  .value {{ font-size:18px; color:#eee; word-break:break-word; }}
+  .row {{ margin-top:10px; }}
+  a {{ color:#8fd7ff; }}
+</style>
+<div class="wrap">
+  <div class="badge">WiiMart Vinyl</div>
+  {body}
+</div>
+""".format(title=html.escape(title), accent=accent, body=body)
+
+
 class VinylWebServer:
     def __init__(
         self,
@@ -136,11 +162,13 @@ class VinylWebServer:
         bind: str = "127.0.0.1",
         port: int = 0,
         token: str | None = None,
+        on_change=None,
     ) -> None:
         self.vinyl = vinyl
         self.discogs = discogs
         self.bind = bind
         self._token = token or None
+        self._on_change = on_change
         self._server = ThreadingHTTPServer((bind, port), self._make_handler())
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -225,13 +253,43 @@ class VinylWebServer:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
                     return
                 outer.vinyl.set(track)
-                self._send_json(HTTPStatus.OK, {"ok": True, "release_id": release_id, "title": track.title, "artist": track.artist})
+                if outer._on_change:
+                    try:
+                        outer._on_change()
+                    except Exception:
+                        pass
+                payload = {"ok": True, "release_id": release_id, "title": track.title, "artist": track.artist, "album": track.album}
+                if self.command == "GET":
+                    body = f"""
+  <h1>Now Playing</h1>
+  <p>This record was sent to the TidByt.</p>
+  <div class=\"card\">
+    <div class=\"row\"><div class=\"label\">Artist</div><div class=\"value\">{html.escape(track.artist or '')}</div></div>
+    <div class=\"row\"><div class=\"label\">Album</div><div class=\"value\">{html.escape(track.album or track.title or '')}</div></div>
+    <div class=\"row\"><div class=\"label\">Discogs Release ID</div><div class=\"value\">{html.escape(str(release_id))}</div></div>
+  </div>
+"""
+                    self._send_html(HTTPStatus.OK, _page("Now Playing", body))
+                    return
+                self._send_json(HTTPStatus.OK, payload)
 
             def _handle_clear(self, query: dict[str, list[str]]) -> None:
                 if not outer._authorized(self, query):
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                     return
                 outer.vinyl.clear()
+                if outer._on_change:
+                    try:
+                        outer._on_change()
+                    except Exception:
+                        pass
+                if self.command == "GET":
+                    body = """
+  <h1>Cleared</h1>
+  <p>Vinyl selection cleared. The TidByt will return to normal WiiM/clock behavior.</p>
+"""
+                    self._send_html(HTTPStatus.OK, _page("Cleared", body, accent="#8fd7ff"))
+                    return
                 self._send_json(HTTPStatus.OK, {"ok": True})
 
             def do_GET(self) -> None:  # noqa: N802

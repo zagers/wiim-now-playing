@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -70,6 +71,8 @@ class Bridge:
         self._clock = clock
         self.clock_style = clock_style
         self._vinyl = vinyl
+        self._wake = threading.Event()
+        self._was_vinyl_override = False
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -86,6 +89,9 @@ class Bridge:
         self._cover_missing = False
         self._failure_count = 0
         self._backoff_until = 0.0
+
+    def request_wake(self) -> None:
+        self._wake.set()
 
     def _state_key(self, track: Track) -> tuple:
         return (
@@ -212,8 +218,18 @@ class Bridge:
             return False
         override = self._vinyl.get() if self._vinyl is not None else None
         if override is not None:
+            self._was_vinyl_override = True
             self._paused_since = None
             return self._tick_track(override, now)
+        if self._was_vinyl_override:
+            # Vinyl was cleared; force immediate refresh back to WiiM/clock.
+            self._was_vinyl_override = False
+            self._pending_key = None
+            self._pending_since = None
+            self._last_key = None
+            self._idle_since = 0.0  # bypass idle grace on explicit clear
+            self._last_idle_minute = None
+            self._last_image = None
         try:
             track = self._wiim.get_state()
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
@@ -239,7 +255,8 @@ class Bridge:
         LOG.info("Watching WiiM; polling every %.1fs", self.poll_seconds)
         while True:
             self.tick()
-            time.sleep(self.poll_seconds)
+            self._wake.wait(timeout=self.poll_seconds)
+            self._wake.clear()
 
 
 def configure_logging(verbose: bool, log_file: Path | None = None) -> None:
@@ -311,21 +328,6 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     vinyl = VinylOverride()
-    vinyl_port = getattr(config, "vinyl_port", None)
-    discogs_token = getattr(config, "discogs_token", None)
-    if vinyl_port and discogs_token:
-        discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
-        web = VinylWebServer(
-            vinyl,
-            discogs,
-            bind=getattr(config, "vinyl_bind", "127.0.0.1"),
-            port=vinyl_port,
-            token=getattr(config, "vinyl_token", None),
-        )
-        web.start()
-        LOG.info("Vinyl control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
-    elif vinyl_port:
-        LOG.warning("VINYL_PORT is set but DISCOGS_TOKEN is missing; vinyl control disabled")
 
     if args.dry_run:
         try:
@@ -347,6 +349,24 @@ def main(argv: list[str] | None = None) -> int:
         vinyl=vinyl,
     )
     bridge.poll_seconds = config.poll_seconds
+
+    vinyl_port = getattr(config, "vinyl_port", None)
+    discogs_token = getattr(config, "discogs_token", None)
+    if vinyl_port and discogs_token:
+        discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
+        web = VinylWebServer(
+            vinyl,
+            discogs,
+            bind=getattr(config, "vinyl_bind", "127.0.0.1"),
+            port=vinyl_port,
+            token=getattr(config, "vinyl_token", None),
+            on_change=bridge.request_wake,
+        )
+        web.start()
+        LOG.info("Vinyl control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
+    elif vinyl_port:
+        LOG.warning("VINYL_PORT is set but DISCOGS_TOKEN is missing; vinyl control disabled")
+
     if args.once:
         return 0 if bridge.tick() else 1
     try:
