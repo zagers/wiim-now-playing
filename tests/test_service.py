@@ -1,9 +1,14 @@
+import json
+from http.client import HTTPConnection
+from pathlib import Path
 from types import SimpleNamespace
 
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
 from wiim_art.service import Bridge, cover_for, cover_key
+from wiim_art.settings import EnvSettingsStore
 from wiim_art.vinyl import VinylOverride
+from wiim_art.web import VinylWebServer
 from wiim_art.wiim import Track, WiimError
 
 
@@ -361,3 +366,132 @@ def test_configure_logging_rotates_file(tmp_path: Path, monkeypatch):
     assert (tmp_path / "wiimart.log.1").exists()
     # backup count 2 means at most .1 and .2
     assert not (tmp_path / "wiimart.log.3").exists()
+
+
+def test_set_clock_style_applies_immediately():
+    tid = FakeTidbyt()
+    seen = []
+
+    def renderer(track, cover, clock_style="basic"):
+        seen.append(clock_style)
+        return clock_style.encode()
+
+    b = Bridge(FakeWiim(None), tid, None, renderer=renderer)
+    b._idle_since = 0.0  # bypass grace so the first frame is pushed
+    assert b.tick(now=100) is True
+    assert tid.pushed[-1] == b"basic"
+
+    b.set_clock_style("flip")
+    assert b.clock_style == "flip"
+    assert b._wake.is_set()
+    assert b._last_image is None
+    assert b.tick(now=101) is True
+    assert tid.pushed[-1] == b"flip"
+    assert seen == ["basic", "flip"]
+
+
+def test_set_clock_style_ignores_invalid():
+    b = Bridge(FakeWiim(None), FakeTidbyt(), None, clock_style="basic")
+    b.set_clock_style("bogus")
+    assert b.clock_style == "basic"
+    assert not b._wake.is_set()
+
+
+class FakeDiscogsClient:
+    def get_release(self, release_id):
+        return None
+
+    def search_collection(self, query, username=None, per_page=25):
+        return []
+
+
+def _post_settings(port: int, token: str, values: dict) -> int:
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request(
+        "POST",
+        f"/api/settings?t={token}",
+        body=json.dumps(values),
+        headers={"Content-Type": "application/json"},
+    )
+    resp = conn.getresponse()
+    status = resp.status
+    resp.read()
+    conn.close()
+    return status
+
+
+def test_web_settings_applies_clock_to_bridge(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    bridge = Bridge(FakeWiim(None), FakeTidbyt(), None)
+    server = VinylWebServer(
+        VinylOverride(),
+        FakeDiscogsClient(),
+        bind="127.0.0.1",
+        port=0,
+        token="token",
+        settings_store=EnvSettingsStore(env),
+        on_clock_style=bridge.set_clock_style,
+    )
+    server.start()
+    try:
+        values = {
+            "WIIM_HOST": "wiim.local",
+            "TIDBYT_DEVICE_ID": "device",
+            "TIDBYT_API_TOKEN": "token",
+            "TIDBYT_INSTALLATION_ID": "wiimart",
+            "POLL_SECONDS": "2",
+            "CLOCK_STYLE": "nixie",
+            "DISCOGS_TOKEN": "",
+            "DISCOGS_USERNAME": "",
+            "VINYL_BIND": "127.0.0.1",
+            "VINYL_PORT": "8787",
+            "VINYL_TOKEN": "",
+        }
+        assert _post_settings(server.port, "token", values) == 200
+        assert bridge.clock_style == "nixie"
+        assert bridge._wake.is_set()
+    finally:
+        server.stop()
+
+
+def test_main_starts_web_without_discogs_token(monkeypatch):
+    class FakeWebServer:
+        instances = []
+
+        def __init__(self, vinyl, discogs, **kwargs):
+            self.vinyl = vinyl
+            self.discogs = discogs
+            self.kwargs = kwargs
+            self.started = False
+            FakeWebServer.instances.append(self)
+
+        def start(self):
+            self.started = True
+
+    cfg = SimpleNamespace(
+        wiim_host="wiim.local",
+        tidbyt_token="token",
+        tidbyt_device_id="device",
+        tidbyt_installation_id="wiimart",
+        poll_seconds=2.0,
+        clock_style="basic",
+        vinyl_port=8787,
+        vinyl_bind="127.0.0.1",
+        vinyl_token="lan",
+        discogs_token=None,
+        discogs_username=None,
+    )
+    monkeypatch.setattr(Config, "load", staticmethod(lambda: cfg))
+    monkeypatch.setattr("wiim_art.web.VinylWebServer", FakeWebServer)
+    monkeypatch.setattr(Bridge, "run_forever", lambda self: None)
+    from wiim_art.service import main
+
+    assert main([]) == 0
+    assert len(FakeWebServer.instances) == 1
+    web = FakeWebServer.instances[0]
+    assert web.started is True
+    assert web.discogs is None
+    assert isinstance(web.kwargs["settings_store"], EnvSettingsStore)
+    assert callable(web.kwargs["on_clock_style"])
+    assert web.kwargs["token"] == "lan"

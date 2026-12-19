@@ -9,6 +9,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from .config import CLOCK_STYLES, ROOT
 from .covers import CoverCache, fetch_cover, lookup_cover
 from .render import render
 from .tidbyt import TidbytClient
@@ -92,6 +93,21 @@ class Bridge:
 
     def request_wake(self) -> None:
         self._wake.set()
+
+    def set_clock_style(self, style: str) -> None:
+        """Apply a new clock style to the running bridge and refresh now."""
+        normalized = str(style or "").strip().lower()
+        if normalized not in CLOCK_STYLES or normalized == self.clock_style:
+            return
+        self.clock_style = normalized
+        self._last_key = None
+        self._last_image = None
+        self._last_idle_minute = None
+        self._idle_since = 0.0  # bypass idle grace for an immediate refresh
+        self._paused_since = None
+        self._pending_key = None
+        self._pending_since = None
+        self.request_wake()
 
     def _state_key(self, track: Track) -> tuple:
         return (
@@ -351,9 +367,18 @@ def main(argv: list[str] | None = None) -> int:
     bridge.poll_seconds = config.poll_seconds
 
     vinyl_port = getattr(config, "vinyl_port", None)
-    discogs_token = getattr(config, "discogs_token", None)
-    if vinyl_port and discogs_token:
-        discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
+    if vinyl_port:
+        from .settings import EnvSettingsStore
+
+        env_path = Path(".env")
+        if not env_path.exists():
+            env_path = ROOT / ".env"
+        discogs_token = getattr(config, "discogs_token", None)
+        discogs = None
+        if discogs_token:
+            discogs = DiscogsClient(discogs_token, username=getattr(config, "discogs_username", None))
+        else:
+            LOG.warning("DISCOGS_TOKEN is missing; vinyl search/play disabled, settings still available")
         web = VinylWebServer(
             vinyl,
             discogs,
@@ -361,11 +386,11 @@ def main(argv: list[str] | None = None) -> int:
             port=vinyl_port,
             token=getattr(config, "vinyl_token", None),
             on_change=bridge.request_wake,
+            settings_store=EnvSettingsStore(env_path),
+            on_clock_style=bridge.set_clock_style,
         )
         web.start()
-        LOG.info("Vinyl control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
-    elif vinyl_port:
-        LOG.warning("VINYL_PORT is set but DISCOGS_TOKEN is missing; vinyl control disabled")
+        LOG.info("Web control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)
 
     if args.once:
         return 0 if bridge.tick() else 1
