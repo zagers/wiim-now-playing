@@ -94,11 +94,11 @@ class Bridge:
     def request_wake(self) -> None:
         self._wake.set()
 
-    def set_clock_style(self, style: str) -> None:
+    def set_clock_style(self, style: str) -> bool:
         """Apply a new clock style to the running bridge and refresh now."""
         normalized = str(style or "").strip().lower()
         if normalized not in CLOCK_STYLES or normalized == self.clock_style:
-            return
+            return False
         self.clock_style = normalized
         self._last_key = None
         self._last_image = None
@@ -108,6 +108,7 @@ class Bridge:
         self._pending_key = None
         self._pending_since = None
         self.request_wake()
+        return True
 
     def _state_key(self, track: Track) -> tuple:
         return (

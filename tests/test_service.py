@@ -1,4 +1,5 @@
 import json
+import pytest
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
@@ -392,9 +393,41 @@ def test_set_clock_style_applies_immediately():
 
 def test_set_clock_style_ignores_invalid():
     b = Bridge(FakeWiim(None), FakeTidbyt(), None, clock_style="basic")
-    b.set_clock_style("bogus")
+    assert b.set_clock_style("bogus") is False
+    assert b.set_clock_style("basic") is False
     assert b.clock_style == "basic"
     assert not b._wake.is_set()
+
+
+@pytest.mark.parametrize("state", ["idle", "playing", "paused", "vinyl"])
+def test_set_clock_style_refreshes_every_display_state(state):
+    tid = FakeTidbyt()
+    seen = []
+
+    def renderer(track, cover, clock_style="basic"):
+        seen.append(clock_style)
+        return clock_style.encode()
+
+    wiim = FakeWiim(None)
+    vinyl = VinylOverride()
+    if state == "playing":
+        wiim.track = _track("A")
+    elif state == "paused":
+        wiim.track = Track("A", "B", "C", None, "Spotify", False, False, 0, 200, None)
+    elif state == "vinyl":
+        vinyl.set(Track("Record", "Artist", "Album", None, "Vinyl", True, False, 0, 0, "discogs:1"))
+
+    b = Bridge(wiim, tid, None, renderer=renderer, vinyl=vinyl)
+    if state == "idle":
+        b._idle_since = 0.0  # bypass grace for the first clock frame
+
+    assert b.tick(now=0) is True
+    assert tid.pushed[-1] == b"basic"
+
+    assert b.set_clock_style("flip") is True
+    assert b.tick(now=1) is True
+    assert tid.pushed[-1] == b"flip"
+    assert seen[-1] == "flip"
 
 
 class FakeDiscogsClient:

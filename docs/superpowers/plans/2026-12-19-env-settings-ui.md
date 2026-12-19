@@ -1,6 +1,6 @@
 # Env Settings UI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add a token-protected browser settings page for editing all `.env` values, with immediate `CLOCK_STYLE` application and restart instructions for other changes.
 
@@ -38,28 +38,28 @@
 - Consumes: `.env` plain KEY=VALUE format used by `wiim_art.config.load_dotenv`.
 - Produces: `EnvSettingsStore(path: Path)`, `read() -> dict[str, str]`, `update(values: dict[str, str]) -> dict[str, str]`; `read()` returns known keys with empty strings for missing values.
 
-- [ ] **Step 1: Write failing tests for read and update**
+- [x] **Step 1: Write failing tests for read and update**
 
 Write tests in `tests/test_settings.py`:
 - `read()` returns all known keys from a temp `.env`, empty string for missing keys.
 - `update()` changes existing keys in place, appends missing known keys, preserves comments/unknown lines, and leaves file with expected KEY=VALUE lines.
 - `update()` with blank secret values (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) keeps existing secret values.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `.venv/bin/python -m pytest tests/test_settings.py -v`
 Expected: FAIL with missing `wiim_art.settings` module.
 
-- [ ] **Step 3: Implement `EnvSettingsStore`**
+- [x] **Step 3: Implement `EnvSettingsStore`**
 
 In `src/wiim_art/settings.py`, define the known key order matching `.env.example`. Implement atomic write via temp file in the same directory plus `os.replace`. Secret blank values mean “keep existing”. Preserve non-known lines verbatim except update known keys when present.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `.venv/bin/python -m pytest tests/test_settings.py -v`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/wiim_art/settings.py tests/test_settings.py
@@ -78,7 +78,7 @@ git commit -m "feat: add env settings store"
 - Consumes: `EnvSettingsStore.read()/update()` from Task 1.
 - Produces: `VinylWebServer(..., settings_store=None)` optional dependency; `GET /settings` HTML form; `GET /api/settings` JSON; `POST /api/settings` JSON save endpoint. `GET /settings` and both settings APIs require the same token as other routes.
 
-- [ ] **Step 1: Write failing tests for settings endpoints**
+- [x] **Step 1: Write failing tests for settings endpoints**
 
 Add tests in `tests/test_web.py`:
 - With token configured, `GET /settings` without token returns 403; `GET /settings?t=secret` returns HTML with all field names and password inputs for secrets.
@@ -87,12 +87,12 @@ Add tests in `tests/test_web.py`:
 - `POST /api/settings?t=secret` with invalid `POLL_SECONDS`, invalid `CLOCK_STYLE`, missing device/token, or invalid `VINYL_PORT` returns 400 and does not write.
 - When settings store is absent, settings routes return 404 or 503 JSON (choose one and pin test).
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `.venv/bin/python -m pytest tests/test_web.py -v`
 Expected: FAIL because settings routes are missing.
 
-- [ ] **Step 3: Implement settings routes**
+- [x] **Step 3: Implement settings routes**
 
 In `src/wiim_art/web.py`:
 - Add `settings_store` constructor argument.
@@ -101,12 +101,12 @@ In `src/wiim_art/web.py`:
 - Validate all values before `settings_store.update()`.
 - Never return raw secret values from `GET /api/settings`; return non-secret values and boolean presence flags.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `.venv/bin/python -m pytest tests/test_web.py -v`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/wiim_art/web.py tests/test_web.py
@@ -125,19 +125,19 @@ git commit -m "feat: add web settings page and api"
 - Consumes: `EnvSettingsStore` from Task 1 and `VinylWebServer(..., settings_store=...)` from Task 2.
 - Produces: `Bridge.set_clock_style(style: str) -> None` that validates against `CLOCK_STYLES`, updates `self.clock_style`, clears `self._last_image`/`self._last_idle_minute`, and wakes the bridge.
 
-- [ ] **Step 1: Write failing tests for immediate clock style**
+- [x] **Step 1: Write failing tests for immediate clock style**
 
 Add to `tests/test_service.py`:
 - `Bridge.set_clock_style("flip")` sets `bridge.clock_style == "flip"` and causes the next `tick()` to push a new frame immediately (use a fake WiiM idle/None and renderer capturing clock style).
 - Invalid style is ignored (or raises ValueError — pick one and pin test; recommended ignore for web safety after validation).
 - Service wiring test: `VinylWebServer` receives a `settings_store`; when web settings change `CLOCK_STYLE`, bridge clock style updates. Prefer asserting via a small fake `on_clock_style` callback passed into the web server rather than starting a real service.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `.venv/bin/python -m pytest tests/test_service.py -v`
 Expected: FAIL because `set_clock_style` and wiring are missing.
 
-- [ ] **Step 3: Implement bridge clock callback and service wiring**
+- [x] **Step 3: Implement bridge clock callback and service wiring**
 
 In `src/wiim_art/service.py`:
 - Add `set_clock_style(style: str) -> None` to `Bridge`.
@@ -145,17 +145,17 @@ In `src/wiim_art/service.py`:
 - Start web server whenever `VINYL_PORT` is set; when `DISCOGS_TOKEN` is missing, log a warning that Discogs search/play is disabled but settings remain available.
 - Keep `--dry-run` behavior unchanged.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `.venv/bin/python -m pytest tests/test_service.py -v`
 Expected: PASS.
 
-- [ ] **Step 5: Run full suite**
+- [x] **Step 5: Run full suite**
 
 Run: `.venv/bin/python -m pytest -q`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/wiim_art/service.py tests/test_service.py
@@ -175,16 +175,16 @@ git commit -m "feat: apply clock settings immediately"
 - Consumes: settings routes and bridge clock callback from Tasks 2–3.
 - Produces: linked UI entry point; documented settings workflow.
 
-- [ ] **Step 1: Write failing test for settings link**
+- [x] **Step 1: Write failing test for settings link**
 
 Add assertion to `tests/test_web.py::test_web_search_and_index` that `/` HTML contains `/settings?t=` or a settings link generated with token.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `.venv/bin/python -m pytest tests/test_web.py -v`
 Expected: FAIL because index has no settings link.
 
-- [ ] **Step 3: Add settings link and docs**
+- [x] **Step 3: Add settings link and docs**
 
 Add a small “Settings” link/button in the Now Spinning page that preserves `?t=<token>`. In README, document:
 - Open `/?t=<token>` and tap **Settings**.
@@ -192,12 +192,12 @@ Add a small “Settings” link/button in the Now Spinning page that preserves `
 - Other changes require `sudo systemctl restart wiimart`.
 - Secrets show as blank and leave blank to keep current value.
 
-- [ ] **Step 4: Run full suite**
+- [x] **Step 4: Run full suite**
 
 Run: `.venv/bin/python -m pytest -q`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/wiim_art/web.py tests/test_web.py README.md
