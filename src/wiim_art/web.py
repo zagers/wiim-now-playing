@@ -243,6 +243,7 @@ SETTINGS_HTML = """<!doctype html>
       <label>LISTEN_ENABLED</label>
       <select name="LISTEN_ENABLED"><option value="0">0 — off</option><option value="1">1 — allow NFC start</option></select>
       <label>ACOUSTID_API_KEY</label><input name="ACOUSTID_API_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
+      <label>ACOUSTID_USER_KEY</label><input name="ACOUSTID_USER_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Required by AcoustID from 1 Jan 2027. Leave blank to keep current value.</div>
       <label>LISTEN_DEVICE</label><input name="LISTEN_DEVICE" placeholder="default">
       <label>LISTEN_SECONDS</label><input name="LISTEN_SECONDS" inputmode="numeric">
       <div class="hint">Sample length, 5–20 seconds. Default: 10.</div>
@@ -285,7 +286,7 @@ async function load() {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const values = {};
-  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN','LISTEN_ENABLED','ACOUSTID_API_KEY','LISTEN_DEVICE','LISTEN_SECONDS','LISTEN_INTERVAL_SECONDS']) {
+  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN','LISTEN_ENABLED','ACOUSTID_API_KEY','ACOUSTID_USER_KEY','LISTEN_DEVICE','LISTEN_SECONDS','LISTEN_INTERVAL_SECONDS']) {
     values[name] = form.elements[name].value.trim();
   }
   const r = await fetch(api('/api/settings'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body:JSON.stringify(values)});

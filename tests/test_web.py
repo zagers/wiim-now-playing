@@ -16,6 +16,8 @@ class FakeListen:
         self.state = state or ListenState()
 
     def enable(self):
+        if self.state.enabled:
+            return False
         self.state = ListenState(enabled=True, status="listening")
         return True
 
@@ -134,8 +136,11 @@ def test_web_listen_start_stop_routes():
         assert vinyl.get() is None
         assert listen.snapshot().enabled is True
 
-        # Repeated start is idempotent.
+        # Repeated start is idempotent: an existing detection survives.
+        detected = Track("Song", "Artist", "Album", None, "Detected", True, True, 0, 0, "mbid:1")
+        listen.state = ListenState(enabled=True, status="matched", detected_track=detected)
         assert _request(port, "POST", "/api/listen/start?t=secret")[0] == 200
+        assert listen.snapshot().detected_track is detected
 
         status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
         assert status == 200
@@ -284,6 +289,7 @@ def _valid_settings() -> dict:
         "LISTEN_DEVICE": "default",
         "LISTEN_SECONDS": "10",
         "LISTEN_INTERVAL_SECONDS": "20",
+        "ACOUSTID_USER_KEY": "acoustid-user",
     }
 
 
@@ -496,7 +502,7 @@ def test_web_settings_has_reveal_toggle(tmp_path: Path):
     try:
         status, _, data = _request(server.port, "GET", "/settings?t=secret")
         assert status == 200
-        assert data.count(b'data-secret="1"') == 4
+        assert data.count(b'data-secret="1"') == 5
         assert b'id="reveal"' in data
         assert b'type="checkbox"' in data
     finally:

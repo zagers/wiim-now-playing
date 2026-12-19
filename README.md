@@ -275,7 +275,7 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `ACOUSTID_API_KEY`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `ACOUSTID_API_KEY`, `ACOUSTID_USER_KEY`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
@@ -301,16 +301,20 @@ A USB microphone is the simplest input. Set `LISTEN_DEVICE` to the ALSA device s
 `arecord -l`, for example `plughw:1,0`; `default` works if ALSA already picks the right one.
 If `arecord -l` shows your mic as card 1, device 0, `plughw:1,0` is usually the right value.
 
-### 2. AcoustID key
+### 2. AcoustID keys
 
 Register an application at <https://acoustid.org/new-application> and copy its application
-key (API key) into `.env`. The key is only used for the AcoustID lookup and is never logged.
+key (API key) into `ACOUSTID_API_KEY`. Copy your user key from your AcoustID API key page into
+`ACOUSTID_USER_KEY` — AcoustID requires it on lookups from **1 January 2027**. Neither key is
+logged. The lookup sends the Chromaprint fingerprint and its duration, as AcoustID's web
+service requires.
 
 ### 3. Configure `.env`
 
 ```env
 LISTEN_ENABLED=1
 ACOUSTID_API_KEY=your-acoustid-application-key
+ACOUSTID_USER_KEY=your-acoustid-user-key    # required from 1 Jan 2027
 LISTEN_DEVICE=default          # or plughw:1,0 from `arecord -l`
 LISTEN_SECONDS=10              # sample length, 5-20; default 10
 LISTEN_INTERVAL_SECONDS=20     # gap between samples, 5-120; default 20

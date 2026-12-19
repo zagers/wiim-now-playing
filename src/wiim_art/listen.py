@@ -24,6 +24,7 @@ class ListenError(RuntimeError):
 @dataclass(frozen=True)
 class ListenConfig:
     api_key: str | None
+    user_key: str | None = None
     device: str = "default"
     seconds: int = 10
     interval_seconds: int = 20
@@ -132,7 +133,7 @@ def _capture(device: str, seconds: int, path: Path) -> None:
     )
 
 
-def _fingerprint(path: Path) -> str | None:
+def _fingerprint(path: Path) -> tuple[str, int] | None:
     result = subprocess.run(
         ["fpcalc", "-json", str(path)],
         check=True,
@@ -147,7 +148,13 @@ def _fingerprint(path: Path) -> str | None:
     if not isinstance(payload, dict):
         return None
     value = payload.get("fingerprint")
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        duration = int(float(payload.get("duration") or 0))
+    except (TypeError, ValueError):
+        duration = 0
+    return value.strip(), max(0, duration)
 
 
 def recognize_once(config: ListenConfig) -> Track | None:
@@ -160,16 +167,21 @@ def recognize_once(config: ListenConfig) -> Track | None:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path)
             fingerprint = _fingerprint(wav_path)
-            if not fingerprint:
+            if fingerprint is None:
                 return None
+            value, duration = fingerprint
+            params = {
+                "client": config.api_key,
+                "fingerprint": value,
+                "duration": duration or config.seconds,
+                "meta": "recordings+releasegroups",
+                "format": "json",
+            }
+            if config.user_key:
+                params["user"] = config.user_key
             response = requests.get(
                 ACOUSTID_URL,
-                params={
-                    "client": config.api_key,
-                    "token": fingerprint,
-                    "meta": "recordings+releasegroups",
-                    "json": "1",
-                },
+                params=params,
                 timeout=ACOUSTID_TIMEOUT,
                 headers={"User-Agent": USER_AGENT},
             )
@@ -219,19 +231,21 @@ class ListenSession:
 
     def enable(self) -> bool:
         with self._lock:
-            changed = not self._state.enabled
+            if self._state.enabled:
+                return False
             self._state = ListenState(enabled=True, status="listening")
             self._stop.clear()
-        if changed and (self._thread is None or not self._thread.is_alive()):
+            start_thread = self._thread is None or not self._thread.is_alive()
+        if start_thread:
             self._thread = threading.Thread(target=self._run, daemon=True)
             self._thread.start()
-        return changed
+        return True
 
     def disable(self) -> bool:
         with self._lock:
             changed = self._state.enabled
             self._state = ListenState()
-        self._stop.set()
+            self._stop.set()
         return changed
 
     def _run(self) -> None:
@@ -255,34 +269,40 @@ class ListenSession:
             track = self._recognizer(self._config)
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
             with self._lock:
+                if not self._state.enabled:
+                    return
                 self._state = ListenState(
                     enabled=True,
                     status="error",
-                    detected_track=current.detected_track,
+                    detected_track=self._state.detected_track,
                     last_error=str(exc),
                 )
             return
 
         if track is None:
             with self._lock:
+                if not self._state.enabled:
+                    return
                 self._state = ListenState(
                     enabled=True,
-                    status="matched" if current.detected_track else "listening",
-                    detected_track=current.detected_track,
+                    status="matched" if self._state.detected_track else "listening",
+                    detected_track=self._state.detected_track,
                 )
             return
 
-        changed = (
-            current.detected_track is None
-            or track.identity != current.detected_track.identity
-        )
         with self._lock:
+            if not self._state.enabled:
+                return
+            changed = (
+                self._state.detected_track is None
+                or track.identity != self._state.detected_track.identity
+            )
             self._state = ListenState(
                 enabled=True,
                 status="matched",
-                detected_track=track if changed else current.detected_track,
+                detected_track=track if changed else self._state.detected_track,
             )
-        if changed and self._on_change is not None:
+        if changed and self._on_change is not None and self.snapshot().enabled:
             try:
                 self._on_change()
             except Exception:  # noqa: BLE001 - bridge wake must not break listening

@@ -62,6 +62,7 @@ class Config:
     vinyl_token: str | None = None
     listen_enabled: bool = False
     acoustid_api_key: str | None = None
+    acoustid_user_key: str | None = None
     listen_device: str = DEFAULT_LISTEN_DEVICE
     listen_seconds: int = DEFAULT_LISTEN_SECONDS
     listen_interval_seconds: int = DEFAULT_LISTEN_INTERVAL_SECONDS
@@ -105,6 +106,7 @@ class Config:
         vinyl_token = (values.get("VINYL_TOKEN") or "").strip() or None
         listen_enabled = _env_bool(values.get("LISTEN_ENABLED"))
         acoustid_api_key = (values.get("ACOUSTID_API_KEY") or "").strip() or None
+        acoustid_user_key = (values.get("ACOUSTID_USER_KEY") or "").strip() or None
         listen_device = (
             (values.get("LISTEN_DEVICE") or DEFAULT_LISTEN_DEVICE).strip()
             or DEFAULT_LISTEN_DEVICE
@@ -136,6 +138,7 @@ class Config:
             vinyl_token=vinyl_token,
             listen_enabled=listen_enabled,
             acoustid_api_key=acoustid_api_key,
+            acoustid_user_key=acoustid_user_key,
             listen_device=listen_device,
             listen_seconds=listen_seconds,
             listen_interval_seconds=listen_interval_seconds,

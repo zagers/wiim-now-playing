@@ -173,9 +173,13 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch):
     assert calls[0][-3:] == ["-t", "wav", str(paths[0])]
     assert calls[1][:3] == ["fpcalc", "-json", str(paths[0])]
     assert request_calls[0][0] == "https://api.acoustid.org/v2/lookup"
-    assert request_calls[0][1]["client"] == "key"
-    assert request_calls[0][1]["token"] == "fingerprint-value"
-    assert "meta" in request_calls[0][1]
+    assert request_calls[0][1] == {
+        "client": "key",
+        "fingerprint": "fingerprint-value",
+        "duration": 10,
+        "meta": "recordings+releasegroups",
+        "format": "json",
+    }
     assert not paths[0].exists()
 
 
@@ -197,6 +201,31 @@ def test_recognize_once_returns_none_for_low_confidence_match(monkeypatch):
         ),
     )
     assert recognize_once(ListenConfig(api_key="key")) is None
+
+
+def test_recognize_once_sends_user_key_when_configured(monkeypatch):
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        if args[0] == "fpcalc":
+            return SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps({"fingerprint": "fp", "duration": 10}),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        captured.update(params or {})
+        return SimpleNamespace(
+            raise_for_status=lambda: None, json=lambda: _acoustid_payload()
+        )
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.requests.get", fake_get)
+
+    recognize_once(ListenConfig(api_key="key", user_key="user-key"))
+    assert captured["user"] == "user-key"
 
 
 def test_recognize_once_requires_api_key():
@@ -263,6 +292,45 @@ def test_listen_once_keeps_detected_track_on_no_match_and_error():
     assert state.detected_track is detected
     assert state.status == "error"
     assert state.last_error == "boom"
+
+
+def test_enable_twice_preserves_detected_track():
+    gate = threading.Event()
+    session = ListenSession(
+        ListenConfig(api_key="key"), recognizer=lambda config: gate.wait(0.1)
+    )
+    detected = _track("Song", track_id="mbid:1")
+    session._state = ListenState(enabled=True, status="matched", detected_track=detected)
+
+    assert session.enable() is False
+    state = session.snapshot()
+    assert state.status == "matched"
+    assert state.detected_track is detected
+
+    session.disable()
+    gate.set()
+
+
+def test_disable_during_recognition_keeps_session_disabled():
+    entered = threading.Event()
+    release = threading.Event()
+
+    def recognizer(config):
+        entered.set()
+        release.wait(timeout=1)
+        return _track("Song", track_id="mbid:1")
+
+    session = ListenSession(ListenConfig(api_key="key"), recognizer=recognizer)
+    assert session.enable() is True
+    assert entered.wait(timeout=1)
+    assert session.disable() is True
+    release.set()
+    session._thread.join(timeout=1)
+
+    state = session.snapshot()
+    assert state.enabled is False
+    assert state.status == "idle"
+    assert state.detected_track is None
 
 
 def test_worker_stops_when_disabled():

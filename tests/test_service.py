@@ -610,6 +610,7 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         discogs_username=None,
         listen_enabled=True,
         acoustid_api_key="acoustid",
+        acoustid_user_key="acoustid-user",
         listen_device="plughw:1,0",
         listen_seconds=8,
         listen_interval_seconds=30,
@@ -641,6 +642,10 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
     assert isinstance(listen_session, ListenSession)
     assert web.kwargs["listen_enabled"] is True
     assert listen_session._config == ListenConfig(
-        api_key="acoustid", device="plughw:1,0", seconds=8, interval_seconds=30
+        api_key="acoustid",
+        user_key="acoustid-user",
+        device="plughw:1,0",
+        seconds=8,
+        interval_seconds=30,
     )
     assert bridges[0]._listen is listen_session
