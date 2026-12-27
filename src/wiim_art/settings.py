@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import os
-import stat
 import tempfile
 import threading
 from pathlib import Path
+
+from .config import load_dotenv
 
 KNOWN_KEYS = [
     "WIIM_HOST",
@@ -34,6 +35,13 @@ SECRET_KEYS = {
 }
 
 
+def _format_env_value(value: str) -> str:
+    if "#" in value or value != value.strip():
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
+
+
 class EnvSettingsStore:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -42,16 +50,9 @@ class EnvSettingsStore:
     def read(self) -> dict[str, str]:
         with self._lock:
             values = {key: "" for key in KNOWN_KEYS}
-            if not self.path.exists():
-                return values
-            for raw in self.path.read_text().splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, value = line.split("=", 1)
-                key = key.strip()
+            for key, value in load_dotenv(self.path).items():
                 if key in values:
-                    values[key] = value.strip().strip('"').strip("'")
+                    values[key] = value
             return values
 
     def update(self, values: dict[str, str]) -> dict[str, str]:
@@ -74,24 +75,19 @@ class EnvSettingsStore:
                         key = stripped.split("=", 1)[0].strip()
                         if key in KNOWN_KEYS:
                             if key not in seen:
-                                lines.append(f"{key}={merged[key]}")
+                                lines.append(f"{key}={_format_env_value(merged[key])}")
                                 seen.add(key)
                             continue
                     lines.append(raw)
 
             for key in KNOWN_KEYS:
                 if key not in seen:
-                    lines.append(f"{key}={merged[key]}")
+                    lines.append(f"{key}={_format_env_value(merged[key])}")
 
             text = "\n".join(lines)
             if lines:
                 text += "\n"
 
-            mode = (
-                stat.S_IMODE(self.path.stat().st_mode)
-                if self.path.exists()
-                else 0o600
-            )
             fd, tmp_name = tempfile.mkstemp(
                 prefix=f".{self.path.name}.", suffix=".tmp", dir=str(self.path.parent)
             )
@@ -100,7 +96,7 @@ class EnvSettingsStore:
                     handle.write(text)
                     handle.flush()
                     os.fsync(handle.fileno())
-                os.chmod(tmp_name, mode)
+                os.chmod(tmp_name, 0o600)
                 os.replace(tmp_name, self.path)
             except Exception:
                 try:

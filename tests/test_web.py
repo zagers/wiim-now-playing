@@ -45,9 +45,9 @@ class FakeDiscogs:
         return [{"release_id": 249504, "artist": "Nirvana", "title": "Nevermind", "year": 1991, "thumb": "https://img/t.jpg"}]
 
 
-def _request(port, method, path, body=None, headers=None):
+def _raw_request(port, method, path, body=None, headers=None):
     conn = HTTPConnection("127.0.0.1", port, timeout=5)
-    hdrs = headers or {}
+    hdrs = dict(headers or {})
     payload = None
     if body is not None:
         payload = json.dumps(body)
@@ -55,8 +55,14 @@ def _request(port, method, path, body=None, headers=None):
     conn.request(method, path, body=payload, headers=hdrs)
     resp = conn.getresponse()
     data = resp.read()
+    result = resp.status, dict(resp.getheaders()), data
     conn.close()
-    return resp.status, resp.getheader("Content-Type"), data
+    return result
+
+
+def _request(port, method, path, body=None, headers=None):
+    status, resp_headers, data = _raw_request(port, method, path, body, headers)
+    return status, resp_headers.get("Content-Type"), data
 
 
 def test_web_play_clear_and_status_endpoints():
@@ -105,6 +111,67 @@ def test_web_play_clear_and_status_endpoints():
         assert status == 200
         assert "application/json" in (ctype or "")
         assert json.loads(data)["ok"] is True
+    finally:
+        server.stop()
+
+
+def test_web_responses_disable_caching_and_referrers():
+    server = VinylWebServer(VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret")
+    server.start()
+    try:
+        status, headers, _ = _raw_request(server.port, "GET", "/api/status?t=secret")
+        assert status == 200
+        assert headers.get("Cache-Control") == "no-store"
+        assert headers.get("Referrer-Policy") == "no-referrer"
+        assert headers.get("X-Content-Type-Options") == "nosniff"
+        assert headers.get("X-Frame-Options") == "DENY"
+
+        status, headers, _ = _raw_request(server.port, "GET", "/?t=secret")
+        assert status == 200
+        assert headers.get("Cache-Control") == "no-store"
+        assert headers.get("Referrer-Policy") == "no-referrer"
+    finally:
+        server.stop()
+
+
+def test_web_rejects_cross_origin_post():
+    vinyl = VinylOverride()
+    server = VinylWebServer(vinyl, FakeDiscogs(), bind="127.0.0.1", port=0, token="secret")
+    server.start()
+    try:
+        status, _, _ = _raw_request(
+            server.port,
+            "POST",
+            "/api/play",
+            {"release_id": 249504},
+            headers={"X-Vinyl-Token": "secret", "Origin": "http://evil.example"},
+        )
+        assert status == 403
+        assert vinyl.get() is None
+
+        status, _, _ = _raw_request(
+            server.port,
+            "POST",
+            "/api/play",
+            {"release_id": 249504},
+            headers={
+                "X-Vinyl-Token": "secret",
+                "Origin": f"http://127.0.0.1:{server.port}",
+            },
+        )
+        assert status == 200
+        assert vinyl.get().track_id == "discogs:249504"
+    finally:
+        server.stop()
+
+
+def test_web_index_does_not_interpolate_thumb_into_html():
+    server = VinylWebServer(VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret")
+    server.start()
+    try:
+        status, _, data = _request(server.port, "GET", "/?t=secret")
+        assert status == 200
+        assert b"${item.thumb" not in data
     finally:
         server.stop()
 
@@ -291,6 +358,26 @@ def _valid_settings() -> dict:
         "LISTEN_INTERVAL_SECONDS": "20",
         "ACOUSTID_USER_KEY": "acoustid-user",
     }
+
+
+def test_web_settings_rejects_lan_bind_without_vinyl_token(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("TIDBYT_DEVICE_ID=device\nTIDBYT_API_TOKEN=token\nCLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret", settings_store=store
+    )
+    server.start()
+    try:
+        body = {**_valid_settings(), "VINYL_BIND": "0.0.0.0", "VINYL_TOKEN": ""}
+        status, _, data = _request(
+            server.port, "POST", "/api/settings?t=secret", body
+        )
+        assert status == 400
+        assert "VINYL_TOKEN" in json.loads(data)["error"]
+        assert store.read()["VINYL_BIND"] == ""
+    finally:
+        server.stop()
 
 
 def test_web_index_links_settings_with_token(tmp_path: Path):

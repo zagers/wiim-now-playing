@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import html
 import json
 import math
@@ -8,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-from .config import DEFAULT_INSTALLATION_ID
+from .config import DEFAULT_INSTALLATION_ID, is_loopback_bind
 from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
@@ -129,7 +130,7 @@ async function search() {
     const el = document.createElement('div');
     el.className = 'card';
     el.innerHTML = `
-      <img src="${item.thumb || ''}" alt="">
+      <img src="" alt="">
       <div class="meta">
         <div class="title"></div>
         <div class="artist"></div>
@@ -138,6 +139,7 @@ async function search() {
         <button class="show">Show</button>
         <button class="copy secondary small">Copy Play URL</button>
       </div>`;
+    el.querySelector('img').src = item.thumb || '';
     el.querySelector('.title').textContent = item.title || '';
     el.querySelector('.artist').textContent = `${item.artist || ''} ${item.year || ''}`.trim();
     el.querySelector('.show').onclick = async () => {
@@ -372,11 +374,12 @@ class VinylWebServer:
     def _authorized(self, handler: BaseHTTPRequestHandler, query: dict[str, list[str]]) -> bool:
         if not self._token:
             return True
-        header = handler.headers.get("X-Vinyl-Token")
-        if header == self._token:
-            return True
-        supplied = (query.get("t") or [None])[0]
-        return supplied == self._token
+        expected = self._token.encode("utf-8")
+        supplied = [handler.headers.get("X-Vinyl-Token"), (query.get("t") or [None])[0]]
+        return any(
+            value is not None and hmac.compare_digest(value.encode("utf-8"), expected)
+            for value in supplied
+        )
 
     def _wake_bridge(self) -> None:
         if self._on_change is None:
@@ -393,11 +396,18 @@ class VinylWebServer:
             def log_message(self, format: str, *args) -> None:  # noqa: A003
                 return
 
+            def _send_security_headers(self) -> None:
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+
             def _send_json(self, status: int, payload: dict) -> None:
                 data = json.dumps(payload).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
+                self._send_security_headers()
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -406,6 +416,7 @@ class VinylWebServer:
                 self.send_response(status)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
+                self._send_security_headers()
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -496,6 +507,7 @@ class VinylWebServer:
                 if values["CLOCK_STYLE"] not in {"basic", "flip", "nixie"}:
                     return None, "CLOCK_STYLE must be basic, flip, or nixie", False
                 raw_port = values["VINYL_PORT"]
+                port: int | None = None
                 if raw_port:
                     try:
                         port = int(raw_port)
@@ -503,6 +515,9 @@ class VinylWebServer:
                         return None, "VINYL_PORT must be a number", False
                     if not 1 <= port <= 65535:
                         return None, "VINYL_PORT must be between 1 and 65535", False
+                bind = values["VINYL_BIND"] or "127.0.0.1"
+                if port and not is_loopback_bind(bind) and not values["VINYL_TOKEN"]:
+                    return None, "VINYL_TOKEN is required when VINYL_BIND is not loopback", False
                 values["LISTEN_ENABLED"] = values["LISTEN_ENABLED"] or "0"
                 values["LISTEN_DEVICE"] = values["LISTEN_DEVICE"] or "default"
                 values["LISTEN_SECONDS"] = values["LISTEN_SECONDS"] or "10"
@@ -763,6 +778,10 @@ class VinylWebServer:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
             def do_POST(self) -> None:  # noqa: N802
+                origin = self.headers.get("Origin")
+                if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden origin"})
+                    return
                 parsed = urlparse(self.path)
                 query = parse_qs(parsed.query)
                 body = self._read_json()

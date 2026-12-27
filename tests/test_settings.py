@@ -115,6 +115,52 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
     assert result["ACOUSTID_USER_KEY"] == "old-user"
 
 
+def test_read_strips_inline_comments(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "VINYL_BIND=0.0.0.0 # listen on LAN\n"
+        'VINYL_TOKEN="abc#def" # comment\n'
+        "CLOCK_STYLE=flip # clock\n"
+    )
+    values = EnvSettingsStore(env).read()
+    assert values["VINYL_BIND"] == "0.0.0.0"
+    assert values["VINYL_TOKEN"] == "abc#def"
+    assert values["CLOCK_STYLE"] == "flip"
+
+
+def test_update_quotes_values_containing_hash(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": "abc#def"})
+
+    assert result["VINYL_TOKEN"] == "abc#def"
+    assert store.read()["VINYL_TOKEN"] == "abc#def"
+
+
+def test_update_round_trips_hash_value_with_both_quotes(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    value = 'a"b\'c#d'
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": value})
+
+    assert result["VINYL_TOKEN"] == value
+    assert store.read()["VINYL_TOKEN"] == value
+
+
+def test_update_tightens_world_readable_env_mode(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    os.chmod(env, 0o644)
+
+    EnvSettingsStore(env).update({"CLOCK_STYLE": "flip"})
+
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+
+
 def test_update_preserves_env_file_mode(tmp_path: Path):
     env = tmp_path / ".env"
     env.write_text("CLOCK_STYLE=basic\n")

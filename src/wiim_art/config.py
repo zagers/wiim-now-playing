@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,42 @@ DEFAULT_LISTEN_INTERVAL_SECONDS = 20
 LISTEN_SECONDS_RANGE = (5, 20)
 LISTEN_INTERVAL_RANGE = (5, 120)
 TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def is_loopback_bind(bind: str) -> bool:
+    """Return whether a bind address refers to the local loopback interface."""
+
+    host = bind.strip().lower().strip("[]")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def parse_env_value(raw: str) -> str:
+    """Strip an unquoted inline # comment and surrounding quotes."""
+
+    value = raw.strip()
+    if value.startswith('"'):
+        out: list[str] = []
+        index = 1
+        while index < len(value):
+            char = value[index]
+            if char == "\\" and index + 1 < len(value) and value[index + 1] in ('"', "\\"):
+                out.append(value[index + 1])
+                index += 2
+                continue
+            if char == '"':
+                break
+            out.append(char)
+            index += 1
+        return "".join(out)
+    if value.startswith("'"):
+        closing = value.find("'", 1)
+        return value[1:closing] if closing != -1 else value[1:]
+    return value.split("#", 1)[0].strip()
 
 
 def _env_bool(value: object) -> bool:
@@ -43,7 +80,7 @@ def load_dotenv(path: Path) -> dict[str, str]:
         key = key.strip()
         if not key:
             continue
-        values[key] = value.strip().strip('"').strip("'")
+        values[key] = parse_env_value(value)
     return values
 
 
@@ -121,6 +158,9 @@ class Config:
             DEFAULT_LISTEN_INTERVAL_SECONDS,
             LISTEN_INTERVAL_RANGE,
         )
+
+        if vinyl_port and not is_loopback_bind(vinyl_bind) and not vinyl_token:
+            raise ValueError("VINYL_TOKEN is required when VINYL_BIND is not loopback")
 
         return cls(
             wiim_host=values.get("WIIM_HOST") or DEFAULT_WIIM_HOST,

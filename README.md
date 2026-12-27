@@ -5,12 +5,14 @@ TidByt display, updated automatically for any music source (Radio Paradise, Spot
 TIDAL, DLNA, and so on).
 
 ```
-WiiM (local API)  ->  Mac bridge  ->  TidByt push API  ->  TidByt display
+WiiM (local API)  ->  bridge  ->  TidByt push API  ->  TidByt display
 ```
 
 The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
 animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
-not need a Spotify login or any cloud music account.
+not need a Spotify login or any cloud music account. An optional local web UI lets you show
+a record from your Discogs collection (with NFC tag support), edit settings, and arm a
+microphone listen mode that identifies tracks with AcoustID.
 
 ## Requirements
 
@@ -98,9 +100,9 @@ make uninstall-agent
 
 ## Run it continuously (Raspberry Pi / Linux systemd)
 
-The bridge itself is portable (it only talks to the WiiM over LAN and the TidByt API
-over HTTPS). On a Raspberry Pi or other always-on Linux host, run it as a `systemd`
-service.
+The bridge itself is portable (WiiM over LAN, TidByt over HTTPS, plus an optional local
+web UI and microphone capture). On a Raspberry Pi or other always-on Linux host, run it
+as a `systemd` service. Requires Python 3.11+.
 
 > **Clock note:** the clock renders local system time. Make sure the host timezone is
 > set correctly (`timedatectl`), or set `Environment=TZ=Your/Timezone` in the service.
@@ -149,7 +151,7 @@ Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
 # Optional: keep the clock local without changing the system timezone
-# Environment=TZ=America/New_York
+# Environment=TZ=Your/Timezone
 
 [Install]
 WantedBy=multi-user.target
@@ -236,22 +238,30 @@ Add to `.env` (keep this file private):
 ```env
 DISCOGS_TOKEN=your-discogs-personal-access-token
 DISCOGS_USERNAME=your-discogs-username
-VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it
+VINYL_BIND=0.0.0.0
 VINYL_PORT=8787
-VINYL_TOKEN=choose-a-random-shared-secret   # optional but recommended
+VINYL_TOKEN=choose-a-random-shared-secret
 ```
 
 Notes:
 - Create a Discogs personal access token in your Discogs account settings.
-- `VINYL_TOKEN` protects play/clear actions. If set, the web UI passes it through automatically
-  when opened with `?t=...`, and NFC URLs should include it.
+  `DISCOGS_USERNAME` is required for collection search.
+- `VINYL_BIND` defaults to `127.0.0.1` (loopback only). Set `0.0.0.0` to reach the web UI
+  from your phone on the LAN. **A LAN bind requires `VINYL_TOKEN`**: without a token, anyone
+  on the same network could open the Settings page and edit `.env`, including your API keys.
+- Generate a strong shared secret with
+  `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
+- `VINYL_TOKEN` protects all pages and actions. When set, the web UI passes it through
+  automatically if opened with `?t=...`, and NFC URLs must include it. The server speaks
+  plain HTTP on your LAN, so the token travels unencrypted and is stored in cleartext in
+  NFC tags and browser history; use this on a trusted home network only.
 
 ### 2. Run / restart
 
 Run `wiimart` as usual (or restart the Pi service). When configured, it logs:
 
 ```text
-Vinyl control: http://0.0.0.0:8787
+Web control: http://0.0.0.0:8787
 ```
 
 Open `http://<pi-lan-ip>:8787/` on your phone (same Wi-Fi), search your collection, and tap
@@ -314,16 +324,24 @@ service requires.
 ```env
 LISTEN_ENABLED=1
 ACOUSTID_API_KEY=your-acoustid-application-key
-ACOUSTID_USER_KEY=your-acoustid-user-key    # required from 1 Jan 2027
-LISTEN_DEVICE=default          # or plughw:1,0 from `arecord -l`
-LISTEN_SECONDS=10              # sample length, 5-20; default 10
-LISTEN_INTERVAL_SECONDS=20     # gap between samples, 5-120; default 20
+ACOUSTID_USER_KEY=your-acoustid-user-key
+LISTEN_DEVICE=default
+LISTEN_SECONDS=10
+LISTEN_INTERVAL_SECONDS=20
 ```
+
+- `ACOUSTID_USER_KEY` is required by AcoustID from 1 Jan 2027.
+- `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:1,0`; `default` works if
+  ALSA already picks the right one.
+- `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
+  gap between samples (5–120, default 20), so one full recognition cycle takes their sum
+  (~30 seconds by default).
 
 Keep `.env` mode `0600` and private. Restart `wiimart` after changing these values
 (`sudo systemctl restart wiimart` on the Pi, or `make sync-env` on macOS).
 `LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
-always work so an armed session can be disarmed.
+always work so an armed session can be disarmed. With a LAN bind and `VINYL_TOKEN` set, anyone
+who has the token can also arm the microphone via `/listen/start`.
 
 ### 4. NFC tags / UI
 
@@ -345,6 +363,10 @@ each lookup; no audio, fingerprint, or key is logged.
 ```sh
 .venv/bin/python -m pytest -q
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Troubleshooting
 

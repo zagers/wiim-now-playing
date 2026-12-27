@@ -37,6 +37,78 @@ def test_load_dotenv_ignores_comments_and_quotes(tmp_path: Path):
     assert load_dotenv(env) == {"A": "1", "B": "two", "C": "three"}
 
 
+def test_load_dotenv_strips_inline_comments_but_keeps_quoted_hash(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it\n"
+        "ACOUSTID_USER_KEY=your-key  # required from 1 Jan 2027\n"
+        'TOKEN="abc#def"  # comment\n'
+        "SINGLE='ghi#jkl' # comment\n"
+    )
+    assert load_dotenv(env) == {
+        "VINYL_BIND": "0.0.0.0",
+        "ACOUSTID_USER_KEY": "your-key",
+        "TOKEN": "abc#def",
+        "SINGLE": "ghi#jkl",
+    }
+
+
+def test_config_requires_vinyl_token_for_non_loopback_bind(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "VINYL_BIND=0.0.0.0\n"
+        "VINYL_PORT=8787\n"
+    )
+    try:
+        Config.load(env)
+    except ValueError as exc:
+        assert "VINYL_TOKEN" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_config_allows_loopback_without_vinyl_token(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "VINYL_BIND=127.0.0.1\n"
+        "VINYL_PORT=8787\n"
+    )
+    config = Config.load(env)
+    assert config.vinyl_port == 8787
+    assert config.vinyl_token is None
+
+
+def test_config_allows_ipv4_loopback_range_without_vinyl_token(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "VINYL_BIND=127.0.0.2\n"
+        "VINYL_PORT=8787\n"
+    )
+    config = Config.load(env)
+    assert config.vinyl_bind == "127.0.0.2"
+    assert config.vinyl_token is None
+
+
+def test_config_allows_non_loopback_with_vinyl_token(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "VINYL_BIND=::\n"
+        "VINYL_PORT=8787\n"
+        "VINYL_TOKEN=secret\n"
+    )
+    config = Config.load(env)
+    assert config.vinyl_bind == "::"
+    assert config.vinyl_token == "secret"
+
+
 def test_config_requires_token_and_device(tmp_path: Path):
     env = tmp_path / ".env"
     env.write_text("WIIM_HOST=wiim.local\n")
