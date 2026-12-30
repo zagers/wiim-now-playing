@@ -17,7 +17,6 @@ KEYS = (
     "VINYL_PORT",
     "VINYL_TOKEN",
     "LISTEN_ENABLED",
-    "AUDD_API_KEY",
     "LISTEN_DEVICE",
     "LISTEN_SECONDS",
     "LISTEN_INTERVAL_SECONDS",
@@ -40,13 +39,11 @@ def test_load_dotenv_strips_inline_comments_but_keeps_quoted_hash(tmp_path: Path
     env = tmp_path / ".env"
     env.write_text(
         "VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it\n"
-        "AUDD_API_KEY=your-key     # optional\n"
         'TOKEN="abc#def"  # comment\n'
         "SINGLE='ghi#jkl' # comment\n"
     )
     assert load_dotenv(env) == {
         "VINYL_BIND": "0.0.0.0",
-        "AUDD_API_KEY": "your-key",
         "TOKEN": "abc#def",
         "SINGLE": "ghi#jkl",
     }
@@ -214,7 +211,7 @@ def test_config_loads_listen_defaults_and_values(tmp_path: Path):
     env.write_text(base)
     config = Config.load(env)
     assert config.listen_enabled is False
-    assert config.audd_api_key == "test"
+    assert not hasattr(config, "audd_api_key")
     assert config.listen_device == "default"
     assert config.listen_seconds == 10
     assert config.listen_interval_seconds == 20
@@ -223,14 +220,12 @@ def test_config_loads_listen_defaults_and_values(tmp_path: Path):
         base
         + "VINYL_TOKEN=token\n"
         + "LISTEN_ENABLED=1\n"
-        + "AUDD_API_KEY=custom-key\n"
         + "LISTEN_DEVICE=plughw:1,0\n"
         + "LISTEN_SECONDS=8\n"
         + "LISTEN_INTERVAL_SECONDS=30\n"
     )
     config = Config.load(env)
     assert config.listen_enabled is True
-    assert config.audd_api_key == "custom-key"
     assert config.listen_device == "plughw:1,0"
     assert config.listen_seconds == 8
     assert config.listen_interval_seconds == 30
