@@ -11,11 +11,11 @@ Running log of architectural decisions, hardware findings, debugging outcomes, a
 - **Live validation (2026-12-30):**
   - Full-album recognition run (~25 min) with `LISTEN_INTERVAL_SECONDS=5` (cycle time with `LISTEN_SECONDS=12` is ~12.7s capture + ~17s recognition + sleep): identified all 10 tracks of a Neil Young album in order (`Out on the Weekend` → `Harvest` → `A Man Needs a Maid` → `Heart of Gold` → `Are You Ready for the Country` → `Old Man` → `There's a World` → `Alabama` → `The Needle and the Damage Done` → `Words (Between the Lines of Age)`), with one transient false positive self-corrected on the following cycle.
   - Capture levels remained healthy (peak 73–100%, RMS mostly 1,500–7,200); matches occurred both at lower RMS and at `peak=100.0%`, so clipping is not the limiting factor at these levels.
-  - Second full-album run (~38 min) with a deliberately quiet acoustic album (`LISTEN_SECONDS=12`, `interval=5s`): nine distinct matches in album order (`Time Has Told Me` → `River Man` → `Three Hours` → `Way to Blue` → `'Cello Song` → `Thoughts of Mary Jane` → `Man in a Shed` → `Fruit Tree` → `Saturday Sun`), with no false positives; user reports one short song missed and considers recognition quality acceptable for now. Capture peak 66.7–100%, RMS 749–5,727; recognition 16.7–18.3s. Each distinct match was followed by a `Pushed` line ~1.1–1.3s later, consistent with the foreground-push fix being deployed.
+  - Second full-album run (~38 min) with a deliberately quiet acoustic album (`LISTEN_SECONDS=12`, `interval=5s`): nine distinct matches in album order (`Time Has Told Me` → `River Man` → `Three Hours` → `Way to Blue` → `'Cello Song` → `Thoughts of Mary Jane` → `Man in a Shed` → `Fruit Tree` → `Saturday Sun`), with no false positives; user reports one short song missed and considers recognition quality acceptable for now. Capture peak 66.7–100%, RMS 749–5,727; recognition 16.7–18.3s. Each distinct match was followed by a `Pushed` line ~1.1–1.3s later, and the user confirmed new songs appeared on the TidByt more rapidly — foreground track push verified live.
 - **Deferred work:**
   - Feature issue #3: optional Apollo Automation BTN-1 physical controls (direct ESPHome `http_request` to token-protected endpoints for listen start/stop/now, dismiss detected track, clear, cycle clock style). Design spec written; implementation not started.
 - **Active checks:**
-  - Await explicit go-ahead to merge `feat/shazam-listen-engine` into `main` and to make the repository public.
+  - PR from `feat/shazam-listen-engine` into `main` open for comprehensive code review; repository stays private until review, merge, and explicit go-ahead.
 - **Upstream / blocked:**
   - Waiting for maintainer response on https://github.com/danielytuk/shazamlite/issues/1 before drafting or opening a PR.
 - **Release gate:**
@@ -39,7 +39,7 @@ Running log of architectural decisions, hardware findings, debugging outcomes, a
 
 ### 2026-12-30 (late) — Quiet-album validation & deferred BTN-1 feature
 
-- Second full-album live recognition test on a deliberately quiet acoustic record (`LISTEN_SECONDS=12`, `interval=5s`, ~38 min): nine distinct tracks identified in album order with no false positives; user reports only one short song missed and accepts current accuracy for now. Capture peak 66.7–100%, RMS 749–5,727; recognition 16.7–18.3s. Every distinct match was followed by a `Pushed` line ~1.1–1.3s later, consistent with the foreground-push fix being live on the Pi.
+- Second full-album live recognition test on a deliberately quiet acoustic record (`LISTEN_SECONDS=12`, `interval=5s`, ~38 min): nine distinct tracks identified in album order with no false positives; user reports only one short song missed and accepts current accuracy for now. Capture peak 66.7–100%, RMS 749–5,727; recognition 16.7–18.3s. Every distinct match was followed by a `Pushed` line ~1.1–1.3s later, and the user confirmed new songs appeared on the TidByt more rapidly — live confirmation of the foreground-push fix.
 - Opened feature issue #3 for optional Apollo Automation BTN-1 physical controls (direct ESPHome `http_request` to token-protected endpoints; listen start/stop/now, dismiss detected track, clear, cycle clock style). Design spec drafted; implementation explicitly deferred.
 - Full suite still green: `151 passed` (`.venv/bin/python -m pytest -q`) on `6aa147c`.
 
