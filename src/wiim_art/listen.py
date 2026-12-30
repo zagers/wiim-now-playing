@@ -12,9 +12,8 @@ import requests
 from .covers import USER_AGENT
 from .wiim import Track
 
-ACOUSTID_URL = "https://api.acoustid.org/v2/lookup"
-ACOUSTID_TIMEOUT = 15.0
-MIN_CONFIDENCE = 0.6
+AUDD_URL = "https://api.audd.io/"
+AUDD_TIMEOUT = 15.0
 
 
 class ListenError(RuntimeError):
@@ -23,8 +22,7 @@ class ListenError(RuntimeError):
 
 @dataclass(frozen=True)
 class ListenConfig:
-    api_key: str | None
-    user_key: str | None = None
+    api_key: str = "test"
     device: str = "default"
     seconds: int = 10
     interval_seconds: int = 20
@@ -60,56 +58,57 @@ class RecognitionResult:
     title: str
     artist: str
     album: str
-    recording_id: str
+    recording_id: str | None = None
+    art_url: str | None = None
 
 
-def _names(values: object) -> list[str]:
-    if not isinstance(values, list):
-        return []
-    names: list[str] = []
-    for item in values:
-        if isinstance(item, dict):
-            value = item.get("name") or item.get("title")
-        else:
-            value = item
-        if isinstance(value, str) and value.strip():
-            names.append(value.strip())
-    return names
+def _extract_art_url(result: dict) -> str | None:
+    spotify = result.get("spotify")
+    if isinstance(spotify, dict):
+        album = spotify.get("album")
+        if isinstance(album, dict):
+            images = album.get("images")
+            if isinstance(images, list) and images:
+                first = images[0]
+                if isinstance(first, dict):
+                    url = first.get("url")
+                    if isinstance(url, str) and url.startswith(("http://", "https://")):
+                        return url
+
+    apple = result.get("apple_music")
+    if isinstance(apple, dict):
+        artwork = apple.get("artwork")
+        if isinstance(artwork, dict):
+            url = artwork.get("url")
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                return url.replace("{w}x{h}", "600x600")
+
+    return None
 
 
-def parse_acoustid(payload: object, min_score: float = 0.6) -> RecognitionResult | None:
-    """Return the first confident AcoustID recording from a lookup response."""
+def parse_audd(payload: object) -> RecognitionResult | None:
+    """Parse song metadata and artwork from an AudD recognition response."""
 
     if not isinstance(payload, dict):
         return None
-    results = payload.get("results")
-    if not isinstance(results, list):
+    if payload.get("status") != "success":
         return None
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        try:
-            score = float(result.get("score") or 0)
-        except (TypeError, ValueError):
-            continue
-        if score < min_score:
-            continue
-        recordings = result.get("recordings")
-        if not isinstance(recordings, list):
-            continue
-        for recording in recordings:
-            if not isinstance(recording, dict):
-                continue
-            title = str(recording.get("title") or "").strip()
-            artist = ", ".join(_names(recording.get("artists")))
-            if not title or not artist:
-                continue
-            album = ", ".join(_names(recording.get("releasegroups")))
-            recording_id = str(recording.get("id") or "").strip()
-            return RecognitionResult(
-                title=title, artist=artist, album=album, recording_id=recording_id
-            )
-    return None
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return None
+    title = str(result.get("title") or "").strip()
+    artist = str(result.get("artist") or "").strip()
+    album = str(result.get("album") or "").strip()
+    if not title or not artist:
+        return None
+
+    art_url = _extract_art_url(result)
+    return RecognitionResult(
+        title=title,
+        artist=artist,
+        album=album,
+        art_url=art_url,
+    )
 
 
 def _capture(device: str, seconds: int, path: Path) -> None:
@@ -133,70 +132,32 @@ def _capture(device: str, seconds: int, path: Path) -> None:
     )
 
 
-def _fingerprint(path: Path) -> tuple[str, int] | None:
-    result = subprocess.run(
-        ["fpcalc", "-json", str(path)],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    if result.returncode not in (0, 3) and not result.stdout:
-        return None
-    try:
-        payload = json.loads(result.stdout)
-    except (TypeError, ValueError):
-        return None
-
-    if not isinstance(payload, dict):
-        return None
-    value = payload.get("fingerprint")
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        duration = int(float(payload.get("duration") or 0))
-    except (TypeError, ValueError):
-        duration = 0
-    return value.strip(), max(0, duration)
-
-
 def recognize_once(config: ListenConfig) -> Track | None:
     """Capture one sample, identify it, and return a detected track."""
 
     if not config.api_key:
-        raise ListenError("ACOUSTID_API_KEY is required for listen mode")
+        raise ListenError("AUDD_API_KEY is required for listen mode")
     try:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path)
-            fingerprint = _fingerprint(wav_path)
-            if fingerprint is None:
-                return None
-            value, duration = fingerprint
-            params = {
-                "client": config.api_key,
-                "fingerprint": value,
-                "duration": duration or config.seconds,
-                "meta": "recordings+releasegroups",
-                "format": "json",
-            }
-            if config.user_key:
-                params["user"] = config.user_key
-            response = requests.get(
-                ACOUSTID_URL,
-                params=params,
-                timeout=ACOUSTID_TIMEOUT,
-                headers={"User-Agent": USER_AGENT},
-            )
+            with open(wav_path, "rb") as audio_file:
+                response = requests.post(
+                    AUDD_URL,
+                    data={"api_token": config.api_key, "return": "apple_music,spotify"},
+                    files={"file": audio_file},
+                    timeout=AUDD_TIMEOUT,
+                    headers={"User-Agent": USER_AGENT},
+                )
             response.raise_for_status()
-            result = parse_acoustid(response.json(), MIN_CONFIDENCE)
+            result = parse_audd(response.json())
             if result is None:
                 return None
             return Track(
                 title=result.title,
                 artist=result.artist,
                 album=result.album,
-                art_url=None,
+                art_url=result.art_url,
                 source="Detected",
                 is_playing=True,
                 is_live=True,

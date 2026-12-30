@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from wiim_art.listen import (
     ListenConfig,
@@ -13,7 +14,7 @@ from wiim_art.listen import (
     ListenState,
     RecognitionResult,
     listening_track,
-    parse_acoustid,
+    parse_audd,
     recognize_once,
 )
 
@@ -71,65 +72,78 @@ def test_listen_session_enable_and_disable_update_snapshot():
     session.disable()
 
 
-def test_parse_acoustid_accepts_confident_recording():
+def test_parse_audd_accepts_valid_result_with_spotify_art():
     payload = {
-        "results": [
-            {
-                "score": 0.91,
-                "recordings": [
-                    {
-                        "id": "mbid-1",
-                        "title": "Song",
-                        "artists": [{"name": "Artist"}],
-                        "releasegroups": [{"title": "Album"}],
-                    }
-                ],
-            }
-        ]
+        "status": "success",
+        "result": {
+            "title": "Over the Hills and Far Away",
+            "artist": "Led Zeppelin",
+            "album": "Houses of the Holy",
+            "spotify": {
+                "album": {
+                    "images": [{"url": "https://i.scdn.co/image/art640"}]
+                }
+            },
+        },
     }
-    assert parse_acoustid(payload) == RecognitionResult(
-        title="Song", artist="Artist", album="Album", recording_id="mbid-1"
+    assert parse_audd(payload) == RecognitionResult(
+        title="Over the Hills and Far Away",
+        artist="Led Zeppelin",
+        album="Houses of the Holy",
+        art_url="https://i.scdn.co/image/art640",
     )
 
 
-def test_parse_acoustid_ignores_low_scores_and_malformed_results():
-    low_score = {
-        "results": [
-            {
-                "score": 0.2,
-                "recordings": [
-                    {"id": "mbid-low", "title": "Song", "artists": [{"name": "Artist"}]}
-                ],
-            }
-        ]
+def test_parse_audd_extracts_apple_music_artwork_when_spotify_missing():
+    payload = {
+        "status": "success",
+        "result": {
+            "title": "Song",
+            "artist": "Artist",
+            "album": "Album",
+            "apple_music": {
+                "artwork": {
+                    "url": "https://is1-ssl.mzstatic.com/image/{w}x{h}bb.jpg"
+                }
+            },
+        },
     }
-    assert parse_acoustid(low_score) is None
-    assert parse_acoustid({"results": []}) is None
-    assert parse_acoustid({"results": [{"score": 0.9}]}) is None
-    assert parse_acoustid({"results": [{"score": 0.9, "recordings": [{"title": "No artist"}]}]}) is None
-    assert parse_acoustid(None) is None
+    assert parse_audd(payload) == RecognitionResult(
+        title="Song",
+        artist="Artist",
+        album="Album",
+        art_url="https://is1-ssl.mzstatic.com/image/600x600bb.jpg",
+    )
 
 
-def _acoustid_payload(score=0.91):
+def test_parse_audd_returns_none_for_no_match_or_error():
+    assert parse_audd({"status": "success", "result": None}) is None
+    assert parse_audd({"status": "error", "error": {"error_code": 900}}) is None
+    assert parse_audd({}) is None
+    assert parse_audd(None) is None
+    assert parse_audd({"status": "success", "result": {"title": ""}}) is None
+
+
+def _audd_payload():
     return {
-        "status": "ok",
-        "results": [
-            {
-                "score": score,
-                "recordings": [
-                    {
-                        "id": "mbid-1",
-                        "title": "Song",
-                        "artists": [{"name": "Artist"}],
-                        "releasegroups": [{"title": "Album"}],
-                    }
-                ],
-            }
-        ],
+        "status": "success",
+        "result": {
+            "title": "Song",
+            "artist": "Artist",
+            "album": "Album",
+            "spotify": {
+                "album": {
+                    "images": [{"url": "https://i.scdn.co/image/art640"}]
+                }
+            },
+        },
     }
 
 
-def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch):
+def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+    )
     calls = []
     paths = []
 
@@ -137,139 +151,90 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch):
         calls.append(list(args))
         if args[0] == "arecord":
             path = Path(args[-1])
-            path.write_bytes(b"RIFF")
+            path.write_bytes(b"RIFF" + b"\x00" * 100)
             paths.append(path)
             return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if args[0] == "fpcalc":
-            return SimpleNamespace(
-                returncode=0,
-                stdout=json.dumps({"fingerprint": "fingerprint-value", "duration": 10}),
-                stderr="",
-            )
         raise AssertionError(f"unexpected command: {args}")
 
     request_calls = []
 
-    def fake_get(url, params=None, timeout=None, headers=None):
-        request_calls.append((url, dict(params or {}), timeout))
+    def fake_post(url, data=None, files=None, timeout=None, headers=None):
+        request_calls.append((url, dict(data or {}), timeout))
         return SimpleNamespace(
             raise_for_status=lambda: None,
-            json=lambda: _acoustid_payload(),
+            json=lambda: _audd_payload(),
         )
 
     monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
-    monkeypatch.setattr("wiim_art.listen.requests.get", fake_get)
+    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
     track = recognize_once(
-        ListenConfig(api_key="key", device="plughw:1,0", seconds=8)
+        ListenConfig(api_key="my-key", device="plughw:1,0", seconds=8)
     )
 
+    assert track is not None
     assert track.title == "Song"
     assert track.artist == "Artist"
     assert track.album == "Album"
+    assert track.art_url == "https://i.scdn.co/image/art640"
     assert track.source == "Detected"
     assert track.is_playing is True
-    assert track.track_id == "mbid:mbid-1"
     assert calls[0][:5] == ["arecord", "-q", "-D", "plughw:1,0", "-d"]
     assert calls[0][-3:] == ["-t", "wav", str(paths[0])]
-    assert calls[1][:3] == ["fpcalc", "-json", str(paths[0])]
-    assert request_calls[0][0] == "https://api.acoustid.org/v2/lookup"
-    assert request_calls[0][1] == {
-        "client": "key",
-        "fingerprint": "fingerprint-value",
-        "duration": 10,
-        "meta": "recordings+releasegroups",
-        "format": "json",
-    }
+    assert request_calls[0][0] == "https://api.audd.io/"
+    assert request_calls[0][1]["api_token"] == "my-key"
+    assert "apple_music" in request_calls[0][1]["return"]
     assert not paths[0].exists()
 
 
-def test_recognize_once_handles_fpcalc_eof_exit_code_3(monkeypatch, tmp_path):
+def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
+    paths = []
 
     def fake_run(args, **kwargs):
         if args[0] == "arecord":
             path = Path(args[-1])
             path.write_bytes(b"RIFF")
+            paths.append(path)
             return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if args[0] == "fpcalc":
-            if kwargs.get("check"):
-                raise subprocess.CalledProcessError(3, args)
-            return SimpleNamespace(
-                returncode=3,
-                stdout=json.dumps({"fingerprint": "fingerprint-value", "duration": 10}),
-                stderr="ERROR: Error decoding audio frame (End of file)",
-            )
         raise AssertionError(f"unexpected command: {args}")
 
+    def fake_post(*a, **k):
+        raise requests.RequestException("network down")
+
     monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
-    monkeypatch.setattr(
-        "wiim_art.listen.requests.get",
-        lambda url, params=None, timeout=None, headers=None: SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: _acoustid_payload(),
-        ),
-    )
+    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
-    track = recognize_once(
-        ListenConfig(api_key="key", device="plughw:1,0", seconds=8)
-    )
-    assert track is not None
-    assert track.title == "Song"
-    assert track.artist == "Artist"
+    with pytest.raises(ListenError, match="network down|RequestException"):
+        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
+
+    assert len(paths) == 1
+    assert not paths[0].exists()
 
 
-
-def test_recognize_once_returns_none_for_low_confidence_match(monkeypatch):
+def test_recognize_once_returns_none_for_no_match(monkeypatch):
     def fake_run(args, **kwargs):
         if args[0] == "arecord":
             Path(args[-1]).write_bytes(b"RIFF")
-        return SimpleNamespace(
-            returncode=0,
-            stdout=json.dumps({"fingerprint": "fp"}),
-            stderr="",
-        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
     monkeypatch.setattr(
-        "wiim_art.listen.requests.get",
+        "wiim_art.listen.requests.post",
         lambda *a, **k: SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: _acoustid_payload(score=0.1)
+            raise_for_status=lambda: None,
+            json=lambda: {"status": "success", "result": None},
         ),
     )
     assert recognize_once(ListenConfig(api_key="key")) is None
 
 
-def test_recognize_once_sends_user_key_when_configured(monkeypatch):
-    captured = {}
-
-    def fake_run(args, **kwargs):
-        if args[0] == "fpcalc":
-            return SimpleNamespace(
-                returncode=0,
-                stdout=json.dumps({"fingerprint": "fp", "duration": 10}),
-                stderr="",
-            )
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    def fake_get(url, params=None, timeout=None, headers=None):
-        captured.update(params or {})
-        return SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: _acoustid_payload()
-        )
-
-    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
-    monkeypatch.setattr("wiim_art.listen.requests.get", fake_get)
-
-    recognize_once(ListenConfig(api_key="key", user_key="user-key"))
-    assert captured["user"] == "user-key"
-
-
 def test_recognize_once_requires_api_key():
-    with pytest.raises(ListenError, match="ACOUSTID_API_KEY"):
-        recognize_once(ListenConfig(api_key=None))
+    with pytest.raises(ListenError, match="AUDD_API_KEY"):
+        recognize_once(ListenConfig(api_key=""))
+
 
 
 class _FakeRecognizer:
