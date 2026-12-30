@@ -4,6 +4,7 @@ import inspect
 import logging
 import subprocess
 import tempfile
+import textwrap
 import threading
 import time
 from collections.abc import Callable
@@ -11,10 +12,43 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shazamlite import NoMatch, Shazam
+import shazamlite.signature as _shazamlite_signature
 
 from .wiim import Track
 
 LOG = logging.getLogger("wiim_art")
+
+# shazamlite 0.1.0 has an impossible condition for the 3500-5500 Hz band:
+# `elif 5500 < frequency_hz <= 5500:`. Quiet acoustic passages lose most of
+# their high-frequency peaks without it, so repair the method on import.
+_SHAZAMLITE_BAND_BUG = "elif 5500 < frequency_hz <= 5500:"
+_SHAZAMLITE_BAND_FIX = "elif 3500 < frequency_hz <= 5500:"
+
+
+def _patch_shazamlite_high_band() -> None:
+    """Restore shazamlite's discarded 3500-5500 Hz peak band."""
+
+    method = _shazamlite_signature.SignatureGenerator.do_peak_recognition
+    try:
+        source = inspect.getsource(method)
+    except (OSError, TypeError):
+        return
+    if _SHAZAMLITE_BAND_BUG not in source:
+        return
+    fixed_source = textwrap.dedent(source).replace(
+        _SHAZAMLITE_BAND_BUG, _SHAZAMLITE_BAND_FIX
+    )
+    namespace = dict(_shazamlite_signature.__dict__)
+    exec(  # noqa: S102 - rewriting vendored library source to fix an upstream typo
+        compile(fixed_source, _shazamlite_signature.__file__ or "<shazamlite>", "exec"),
+        namespace,
+    )
+    _shazamlite_signature.SignatureGenerator.do_peak_recognition = namespace[
+        "do_peak_recognition"
+    ]
+
+
+_patch_shazamlite_high_band()
 
 
 class ListenError(RuntimeError):
@@ -119,7 +153,7 @@ def recognize_once(
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
                 return None
-            shazam = client or Shazam(scan_windows=1)
+            shazam = client or Shazam(endpoint="discovery", scan_windows=2)
             try:
                 match = shazam.recognize(str(wav_path))
             except NoMatch:

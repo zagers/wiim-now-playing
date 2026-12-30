@@ -223,6 +223,50 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     assert not paths[0].exists()
 
 
+def test_shazamlite_high_frequency_band_is_restored():
+    """Regression test for shazamlite's impossible `5500 < hz <= 5500` band."""
+
+    import numpy as np
+    from shazamlite.audio import pcm_to_sig_input
+    from shazamlite.signature import FrequencyBand, SignatureGenerator
+
+    rng = np.random.default_rng(42)
+    sample_rate = 16000
+    noise = rng.normal(0, 0.25, sample_rate * 6).astype(np.float32)
+    sig_input = pcm_to_sig_input(noise, sample_rate)
+
+    generator = SignatureGenerator(sample_rate_hz=sample_rate)
+    generator.feed_input(sig_input)
+    signature = generator.get_next_signature()
+
+    assert signature is not None
+    assert len(signature.frequency_band_to_sound_peaks[FrequencyBand.hz_3500_5500]) > 0
+
+
+def test_recognize_once_uses_discovery_backend_with_two_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+
+    created = []
+
+    class _CapturingShazam(_FakeShazam):
+        def __init__(self, **kwargs):
+            super().__init__(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
+            created.append(kwargs)
+
+    monkeypatch.setattr("wiim_art.listen.Shazam", _CapturingShazam)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
+    assert track is not None
+    assert track.title == "Heartbreaker"
+    assert created == [{"endpoint": "discovery", "scan_windows": 2}]
+
+
 def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
