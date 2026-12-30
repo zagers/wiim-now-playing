@@ -9,6 +9,7 @@ from wiim_art.covers import CoverCache
 from wiim_art.listen import ListenConfig, ListenSession, ListenState, listening_track
 from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.settings import EnvSettingsStore
+from wiim_art.tidbyt import TidbytError
 from wiim_art.vinyl import VinylOverride
 from wiim_art.web import VinylWebServer
 from wiim_art.wiim import Track, WiimError
@@ -723,3 +724,58 @@ def test_detected_track_push_is_foreground():
     )
     assert bridge.tick(now=0) is True
     assert tid.pushes == [(b"Detected", False)]
+
+
+def test_failed_foreground_push_retries_in_foreground():
+    tid = FakeTidbyt()
+    fail_next = {"yes": True}
+    original_push_image = tid.push_image
+
+    def flaky_push_image(image_data, background=True):
+        if fail_next["yes"]:
+            fail_next["yes"] = False
+            raise TidbytError("TidByt push failed: HTTP 500")
+        original_push_image(image_data, background=background)
+
+    tid.push_image = flaky_push_image
+    b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: t.title.encode())
+    assert b.tick(now=100.0) is False
+    assert b._backoff_until == 105.0
+    assert b._pending_key == b._state_key(_track("A"))
+    assert tid.pushes == []
+    assert b.tick(now=104.0) is False
+    assert b.tick(now=105.0) is True
+    assert tid.pushes == [(b"A", False)]
+
+
+def test_failed_foreground_cover_retry_keeps_track_pending(monkeypatch):
+    state = {"cover": None}
+    monkeypatch.setattr("wiim_art.service.cover_for", lambda track, covers: state["cover"])
+    tid = FakeTidbyt()
+    attempts = {"count": 0}
+    original_push_image = tid.push_image
+
+    def flaky_push_image(image_data, background=True):
+        if attempts["count"] == 1:  # fail the cover-retry push
+            attempts["count"] += 1
+            raise TidbytError("TidByt push failed: HTTP 500")
+        attempts["count"] += 1
+        original_push_image(image_data, background=background)
+
+    tid.push_image = flaky_push_image
+    b = Bridge(
+        FakeWiim(_track("A")),
+        tid,
+        CoverCache(),
+        renderer=lambda t, c: c or b"none",
+    )
+    assert b.tick(now=0) is True
+    assert tid.pushes == [(b"none", False)]
+
+    state["cover"] = b"art"
+    assert b.tick(now=16.0) is False  # cover retry push fails
+    assert b._backoff_until == 21.0
+    assert b._pending_key == b._state_key(_track("A"))
+    assert b.tick(now=20.0) is False  # still in backoff
+    assert b.tick(now=21.0) is True
+    assert tid.pushes[-1] == (b"art", False)
