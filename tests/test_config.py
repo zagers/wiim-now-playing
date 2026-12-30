@@ -17,8 +17,7 @@ KEYS = (
     "VINYL_PORT",
     "VINYL_TOKEN",
     "LISTEN_ENABLED",
-    "ACOUSTID_API_KEY",
-    "ACOUSTID_USER_KEY",
+    "AUDD_API_KEY",
     "LISTEN_DEVICE",
     "LISTEN_SECONDS",
     "LISTEN_INTERVAL_SECONDS",
@@ -41,13 +40,13 @@ def test_load_dotenv_strips_inline_comments_but_keeps_quoted_hash(tmp_path: Path
     env = tmp_path / ".env"
     env.write_text(
         "VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it\n"
-        "ACOUSTID_USER_KEY=your-key  # required from 1 Jan 2027\n"
+        "AUDD_API_KEY=your-key     # optional\n"
         'TOKEN="abc#def"  # comment\n'
         "SINGLE='ghi#jkl' # comment\n"
     )
     assert load_dotenv(env) == {
         "VINYL_BIND": "0.0.0.0",
-        "ACOUSTID_USER_KEY": "your-key",
+        "AUDD_API_KEY": "your-key",
         "TOKEN": "abc#def",
         "SINGLE": "ghi#jkl",
     }
@@ -201,8 +200,7 @@ def test_config_loads_listen_defaults_and_values(tmp_path: Path):
     env.write_text(base)
     config = Config.load(env)
     assert config.listen_enabled is False
-    assert config.acoustid_api_key is None
-    assert config.acoustid_user_key is None
+    assert config.audd_api_key == "test"
     assert config.listen_device == "default"
     assert config.listen_seconds == 10
     assert config.listen_interval_seconds == 20
@@ -210,16 +208,14 @@ def test_config_loads_listen_defaults_and_values(tmp_path: Path):
     env.write_text(
         base
         + "LISTEN_ENABLED=1\n"
-        + "ACOUSTID_API_KEY=key\n"
-        + "ACOUSTID_USER_KEY=user-key\n"
+        + "AUDD_API_KEY=custom-key\n"
         + "LISTEN_DEVICE=plughw:1,0\n"
         + "LISTEN_SECONDS=8\n"
         + "LISTEN_INTERVAL_SECONDS=30\n"
     )
     config = Config.load(env)
     assert config.listen_enabled is True
-    assert config.acoustid_api_key == "key"
-    assert config.acoustid_user_key == "user-key"
+    assert config.audd_api_key == "custom-key"
     assert config.listen_device == "plughw:1,0"
     assert config.listen_seconds == 8
     assert config.listen_interval_seconds == 30

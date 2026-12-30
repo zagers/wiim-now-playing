@@ -19,8 +19,7 @@ KNOWN_KEYS = [
     "VINYL_PORT",
     "VINYL_TOKEN",
     "LISTEN_ENABLED",
-    "ACOUSTID_API_KEY",
-    "ACOUSTID_USER_KEY",
+    "AUDD_API_KEY",
     "LISTEN_DEVICE",
     "LISTEN_SECONDS",
     "LISTEN_INTERVAL_SECONDS",
@@ -86,8 +85,7 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
         "TIDBYT_API_TOKEN=old-tidbyt\n"
         "DISCOGS_TOKEN=old-discogs\n"
         "VINYL_TOKEN=old-vinyl\n"
-        "ACOUSTID_API_KEY=old-acoustid\n"
-        "ACOUSTID_USER_KEY=old-user\n"
+        "AUDD_API_KEY=old-audd\n"
     )
     store = EnvSettingsStore(env)
 
@@ -96,8 +94,7 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
             "TIDBYT_API_TOKEN": "",
             "DISCOGS_TOKEN": "",
             "VINYL_TOKEN": "",
-            "ACOUSTID_API_KEY": "",
-            "ACOUSTID_USER_KEY": "",
+            "AUDD_API_KEY": "",
             "CLOCK_STYLE": "basic",
         }
     )
@@ -106,13 +103,11 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
     assert "TIDBYT_API_TOKEN=old-tidbyt\n" in text
     assert "DISCOGS_TOKEN=old-discogs\n" in text
     assert "VINYL_TOKEN=old-vinyl\n" in text
-    assert "ACOUSTID_API_KEY=old-acoustid\n" in text
-    assert "ACOUSTID_USER_KEY=old-user\n" in text
+    assert "AUDD_API_KEY=old-audd\n" in text
     assert result["TIDBYT_API_TOKEN"] == "old-tidbyt"
     assert result["DISCOGS_TOKEN"] == "old-discogs"
     assert result["VINYL_TOKEN"] == "old-vinyl"
-    assert result["ACOUSTID_API_KEY"] == "old-acoustid"
-    assert result["ACOUSTID_USER_KEY"] == "old-user"
+    assert result["AUDD_API_KEY"] == "old-audd"
 
 
 def test_read_strips_inline_comments(tmp_path: Path):
