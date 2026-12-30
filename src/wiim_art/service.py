@@ -39,9 +39,10 @@ def fetchable_url(track: Track) -> str | None:
 
 def cover_for(track: Track, covers: CoverCache | None) -> bytes | None:
     """Return cover bytes for a track, using the cache and fallback lookup."""
-    if covers is None:
+    if covers is None or (track.source == "Listening" and not track.artist):
         return None
     key = cover_key(track)
+
     cached = covers.get(key)
     if cached is not None:
         return cached

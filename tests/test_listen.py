@@ -1,4 +1,5 @@
 import json
+import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -181,6 +182,44 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch):
         "format": "json",
     }
     assert not paths[0].exists()
+
+
+def test_recognize_once_handles_fpcalc_eof_exit_code_3(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+    )
+
+    def fake_run(args, **kwargs):
+        if args[0] == "arecord":
+            path = Path(args[-1])
+            path.write_bytes(b"RIFF")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if args[0] == "fpcalc":
+            if kwargs.get("check"):
+                raise subprocess.CalledProcessError(3, args)
+            return SimpleNamespace(
+                returncode=3,
+                stdout=json.dumps({"fingerprint": "fingerprint-value", "duration": 10}),
+                stderr="ERROR: Error decoding audio frame (End of file)",
+            )
+        raise AssertionError(f"unexpected command: {args}")
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr(
+        "wiim_art.listen.requests.get",
+        lambda url, params=None, timeout=None, headers=None: SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: _acoustid_payload(),
+        ),
+    )
+
+    track = recognize_once(
+        ListenConfig(api_key="key", device="plughw:1,0", seconds=8)
+    )
+    assert track is not None
+    assert track.title == "Song"
+    assert track.artist == "Artist"
+
 
 
 def test_recognize_once_returns_none_for_low_confidence_match(monkeypatch):

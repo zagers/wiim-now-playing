@@ -377,6 +377,18 @@ def test_cover_for_treats_non_http_url_as_missing(monkeypatch):
     assert called
 
 
+def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
+    )
+    from wiim_art.listen import listening_track
+    track = listening_track()
+    assert cover_for(track, CoverCache()) is None
+    assert called == []
+
+
+
 def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
     monkeypatch.setattr(Config, "load", staticmethod(_config))
     monkeypatch.setattr(

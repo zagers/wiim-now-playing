@@ -234,7 +234,10 @@ def render(track, cover: bytes | None, now: datetime | None = None, clock_style:
     if not (track.title or track.artist or track.album):
         return render_input(track.source or "Unknown")
 
-    art_frames, art_durations = _render_art_cards(track, cover)
+    if track.source == "Listening" and not track.artist:
+        art_frames, art_durations = [], []
+    else:
+        art_frames, art_durations = _render_art_cards(track, cover)
     wash_color = extract_color_wash(cover)
     text_frames, text_durations = _render_text_frames(track, bg_color=wash_color)
 

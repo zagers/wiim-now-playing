@@ -136,15 +136,18 @@ def _capture(device: str, seconds: int, path: Path) -> None:
 def _fingerprint(path: Path) -> tuple[str, int] | None:
     result = subprocess.run(
         ["fpcalc", "-json", str(path)],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,
     )
+    if result.returncode not in (0, 3) and not result.stdout:
+        return None
     try:
         payload = json.loads(result.stdout)
     except (TypeError, ValueError):
         return None
+
     if not isinstance(payload, dict):
         return None
     value = payload.get("fingerprint")
