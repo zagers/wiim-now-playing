@@ -9,12 +9,10 @@ Running log of architectural decisions, hardware findings, debugging outcomes, a
 - **Branch:** `feat/shazam-listen-engine` (HEAD `12b75a8`, pushed to `origin`)
 - **Last suite run:** `151 passed` (`.venv/bin/python -m pytest -q`)
 - **Live validation (2026-12-30):**
-  - Confirmed foreground push on the Pi after pulling `12b75a8`: every newly detected track triggered a `Pushed` frame **1.1–1.9s** after `Listen matched`, rather than waiting for the next rotation slot. Idle clock pushes still happen once per minute in the background.
-  - ~25 minutes of continuous testing across a full Neil Young album identified all 10 tracks in order (`Out on the Weekend` → `Harvest` → `A Man Needs a Maid` → `Heart of Gold` → `Are You Ready for the Country` → `Old Man` → `There's a World` → `Alabama` → `The Needle and the Damage Done` → `Words (Between the Lines of Age)`), with one transient false positive self-corrected on the following cycle.
-  - Tested with `LISTEN_INTERVAL_SECONDS=5` (cycle time with `LISTEN_SECONDS=12` is ~12.7s capture + ~17s recognition + sleep).
+  - Full-album recognition run (~25 min) with `LISTEN_INTERVAL_SECONDS=5` (cycle time with `LISTEN_SECONDS=12` is ~12.7s capture + ~17s recognition + sleep): identified all 10 tracks of a Neil Young album in order (`Out on the Weekend` → `Harvest` → `A Man Needs a Maid` → `Heart of Gold` → `Are You Ready for the Country` → `Old Man` → `There's a World` → `Alabama` → `The Needle and the Damage Done` → `Words (Between the Lines of Age)`), with one transient false positive self-corrected on the following cycle.
   - Capture levels remained healthy (peak 73–100%, RMS mostly 1,500–7,200); matches occurred both at lower RMS and at `peak=100.0%`, so clipping is not the limiting factor at these levels.
 - **Active checks:**
-  - One final user-side confirmation test before merging `feat/shazam-listen-engine` into `main`.
+  - User is running a fresh Pi test with the foreground-push fix (`6324393` / `12b75a8`) deployed; confirm newly detected tracks switch on the TidByt immediately after `Listen matched` before merging `feat/shazam-listen-engine` into `main`.
 - **Upstream / blocked:**
   - Waiting for maintainer response on https://github.com/danielytuk/shazamlite/issues/1 before drafting or opening a PR.
 - **Release gate:**
