@@ -379,6 +379,26 @@ def test_web_settings_rejects_lan_bind_without_vinyl_token(tmp_path: Path):
         server.stop()
 
 
+def test_web_settings_rejects_newlines_in_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("TIDBYT_DEVICE_ID=device\nTIDBYT_API_TOKEN=token\nCLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    server = VinylWebServer(
+        VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret", settings_store=store
+    )
+    server.start()
+    try:
+        body = {**_valid_settings(), "WIIM_HOST": "wiim.local\nINJECTED=1"}
+        status, _, data = _request(
+            server.port, "POST", "/api/settings?t=secret", body
+        )
+        assert status == 400
+        assert "newline" in json.loads(data)["error"].lower()
+    finally:
+        server.stop()
+
+
+
 def test_web_index_links_settings_with_token(tmp_path: Path):
     server = VinylWebServer(
         VinylOverride(),

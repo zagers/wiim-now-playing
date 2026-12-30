@@ -72,6 +72,25 @@ def test_listen_session_enable_and_disable_update_snapshot():
     session.disable()
 
 
+def test_listen_session_rapid_enable_disable_cycles():
+    active_runs = []
+
+    def mock_recognizer(config):
+        active_runs.append(1)
+        return _track()
+
+    session = ListenSession(ListenConfig(api_key="key", interval_seconds=1), recognizer=mock_recognizer)
+    for _ in range(10):
+        assert session.enable() is True
+        assert session.disable() is True
+
+    # Final enable should reliably have a running worker thread
+    assert session.enable() is True
+    assert session.snapshot().enabled is True
+    session.disable()
+
+
+
 def test_parse_audd_accepts_valid_result_with_spotify_art():
     payload = {
         "status": "success",
@@ -116,12 +135,21 @@ def test_parse_audd_extracts_apple_music_artwork_when_spotify_missing():
     )
 
 
-def test_parse_audd_returns_none_for_no_match_or_error():
+def test_parse_audd_returns_none_for_no_match():
     assert parse_audd({"status": "success", "result": None}) is None
-    assert parse_audd({"status": "error", "error": {"error_code": 900}}) is None
     assert parse_audd({}) is None
     assert parse_audd(None) is None
     assert parse_audd({"status": "success", "result": {"title": ""}}) is None
+
+
+def test_parse_audd_raises_listen_error_on_api_error():
+    payload = {
+        "status": "error",
+        "error": {"error_code": 900, "error_message": "User with the API key does not exist"},
+    }
+    with pytest.raises(ListenError, match="AudD error 900: User with the API key does not exist"):
+        parse_audd(payload)
+
 
 
 def _audd_payload():

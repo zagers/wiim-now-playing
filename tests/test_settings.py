@@ -146,6 +146,32 @@ def test_update_round_trips_hash_value_with_both_quotes(tmp_path: Path):
     assert store.read()["VINYL_TOKEN"] == value
 
 
+def test_update_round_trips_quoted_values_without_hash(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    value = '"starts_with_quote'
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": value})
+
+    assert result["VINYL_TOKEN"] == value
+    assert store.read()["VINYL_TOKEN"] == value
+
+
+def test_update_rejects_newlines_in_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+
+    import pytest
+    with pytest.raises(ValueError, match="newlines"):
+        store.update({"CLOCK_STYLE": "basic\nINJECTED=1"})
+
+    with pytest.raises(ValueError, match="newlines"):
+        store.update({"CLOCK_STYLE": "basic\rINJECTED=1"})
+
+
+
 def test_update_tightens_world_readable_env_mode(tmp_path: Path):
     env = tmp_path / ".env"
     env.write_text("CLOCK_STYLE=basic\n")

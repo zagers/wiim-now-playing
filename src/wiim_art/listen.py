@@ -91,6 +91,11 @@ def parse_audd(payload: object) -> RecognitionResult | None:
 
     if not isinstance(payload, dict):
         return None
+    if payload.get("status") == "error":
+        err = payload.get("error")
+        code = err.get("error_code") if isinstance(err, dict) else "unknown"
+        msg = err.get("error_message") if isinstance(err, dict) else "AudD API error"
+        raise ListenError(f"AudD error {code}: {msg}")
     if payload.get("status") != "success":
         return None
     result = payload.get("result")
@@ -188,6 +193,7 @@ class ListenSession:
         self._stop = threading.Event()
         self._stop.set()
         self._thread: threading.Thread | None = None
+        self._generation = 0
 
     def snapshot(self) -> ListenState:
         with self._lock:
@@ -197,27 +203,37 @@ class ListenSession:
         with self._lock:
             if self._state.enabled:
                 return False
+            self._generation += 1
+            gen = self._generation
             self._state = ListenState(enabled=True, status="listening")
             self._stop.clear()
-            start_thread = self._thread is None or not self._thread.is_alive()
-        if start_thread:
-            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread = threading.Thread(target=self._run, args=(gen,), daemon=True)
             self._thread.start()
         return True
 
     def disable(self) -> bool:
         with self._lock:
             changed = self._state.enabled
+            self._generation += 1
             self._state = ListenState()
             self._stop.set()
         return changed
 
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            self.listen_once()
-            if self._stop.is_set():
-                break
-            self._wait()
+    def _run(self, gen: int) -> None:
+        try:
+            while not self._stop.is_set():
+                with self._lock:
+                    if self._generation != gen or not self._state.enabled:
+                        break
+                self.listen_once()
+                with self._lock:
+                    if self._generation != gen or self._stop.is_set():
+                        break
+                self._wait()
+        finally:
+            with self._lock:
+                if self._generation == gen:
+                    self._thread = None
 
     def _wait(self) -> None:
         if self._sleep is not None:
