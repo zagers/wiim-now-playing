@@ -285,7 +285,7 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `ACOUSTID_API_KEY`, `ACOUSTID_USER_KEY`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `AUDD_API_KEY`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
@@ -295,44 +295,37 @@ use this page to repair the configuration. Search and play stay disabled until D
 ## Listen mode (microphone)
 
 Tap an NFC tag to arm a listening session; the bridge samples the microphone every so often,
-identifies each song with AcoustID, and pushes a TidByt card for it. This is meant for a record
+identifies each song with AudD, and pushes a TidByt card with album art for it. This is meant for a record
 player: leave one tag near the turntable to start, and one to stop. There is **no always-on
 detection** — the microphone is only used while a session is armed.
 
 ### 1. Pi packages and microphone
 
 ```sh
-sudo apt install -y alsa-utils libchromaprint-tools
+sudo apt install -y alsa-utils
 arecord -l          # list capture devices; note the card/device numbers
 ```
 
-`arecord` captures audio and `fpcalc` (from `libchromaprint-tools`) creates the fingerprint.
-A USB microphone is the simplest input. Set `LISTEN_DEVICE` to the ALSA device shown by
-`arecord -l`, for example `plughw:1,0`; `default` works if ALSA already picks the right one.
-If `arecord -l` shows your mic as card 1, device 0, `plughw:1,0` is usually the right value.
+`arecord` captures audio directly from your microphone or HAT. Set `LISTEN_DEVICE` to the ALSA
+device shown by `arecord -l`, for example `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
 
-### 2. AcoustID keys
+### 2. AudD API Token
 
-Register an application at <https://acoustid.org/new-application> and copy its application
-key (API key) into `ACOUSTID_API_KEY`. Copy your user key from your AcoustID API key page into
-`ACOUSTID_USER_KEY` — AcoustID requires it on lookups from **1 January 2027**. Neither key is
-logged. The lookup sends the Chromaprint fingerprint and its duration, as AcoustID's web
-service requires.
+`AUDD_API_KEY` defaults to `test`, which works out of the box for testing with AudD's public test tier.
+For daily listening, you can obtain a free API token with 300 monthly requests at <https://audd.io>.
 
 ### 3. Configure `.env`
 
 ```env
 LISTEN_ENABLED=1
-ACOUSTID_API_KEY=your-acoustid-application-key
-ACOUSTID_USER_KEY=your-acoustid-user-key
+AUDD_API_KEY=test
 LISTEN_DEVICE=default
 LISTEN_SECONDS=10
 LISTEN_INTERVAL_SECONDS=20
 ```
 
-- `ACOUSTID_USER_KEY` is required by AcoustID from 1 Jan 2027.
-- `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:1,0`; `default` works if
-  ALSA already picks the right one.
+- `AUDD_API_KEY` defaults to `test` if unset.
+- `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
 - `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
   gap between samples (5–120, default 20), so one full recognition cycle takes their sum
   (~30 seconds by default).

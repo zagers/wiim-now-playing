@@ -352,11 +352,10 @@ def _valid_settings() -> dict:
         "VINYL_PORT": "8787",
         "VINYL_TOKEN": "vinyl",
         "LISTEN_ENABLED": "0",
-        "ACOUSTID_API_KEY": "acoustid",
+        "AUDD_API_KEY": "test",
         "LISTEN_DEVICE": "default",
         "LISTEN_SECONDS": "10",
         "LISTEN_INTERVAL_SECONDS": "20",
-        "ACOUSTID_USER_KEY": "acoustid-user",
     }
 
 
@@ -589,7 +588,7 @@ def test_web_settings_has_reveal_toggle(tmp_path: Path):
     try:
         status, _, data = _request(server.port, "GET", "/settings?t=secret")
         assert status == 200
-        assert data.count(b'data-secret="1"') == 5
+        assert data.count(b'data-secret="1"') == 4
         assert b'id="reveal"' in data
         assert b'type="checkbox"' in data
     finally:

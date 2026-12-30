@@ -244,15 +244,14 @@ SETTINGS_HTML = """<!doctype html>
       <h2>Listen mode (microphone)</h2>
       <label>LISTEN_ENABLED</label>
       <select name="LISTEN_ENABLED"><option value="0">0 — off</option><option value="1">1 — allow NFC start</option></select>
-      <label>ACOUSTID_API_KEY</label><input name="ACOUSTID_API_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value.</div>
-      <label>ACOUSTID_USER_KEY</label><input name="ACOUSTID_USER_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Required by AcoustID from 1 Jan 2027. Leave blank to keep current value.</div>
+      <label>AUDD_API_KEY</label><input name="AUDD_API_KEY" type="password" data-secret="1" autocomplete="new-password"><div class="hint">Leave blank to keep current value. Free token is "test" (works out of the box).</div>
       <label>LISTEN_DEVICE</label><input name="LISTEN_DEVICE" placeholder="default">
       <label>LISTEN_SECONDS</label><input name="LISTEN_SECONDS" inputmode="numeric">
       <div class="hint">Sample length, 5–20 seconds. Default: 10.</div>
       <label>LISTEN_INTERVAL_SECONDS</label><input name="LISTEN_INTERVAL_SECONDS" inputmode="numeric">
       <div class="hint">Gap between samples, 5–120 seconds. Default: 20.</div>
       <div class="row"><button type="button" id="listen-start">Start listening</button> <button type="button" id="listen-stop" class="secondary">Stop listening</button></div>
-      <div class="hint">NFC URLs: <code>/listen/start?t=&lt;token&gt;</code> and <code>/listen/stop?t=&lt;token&gt;</code>. Requires <code>arecord</code>, <code>fpcalc</code>, and an AcoustID key. Changes here require a restart.</div>
+      <div class="hint">NFC URLs: <code>/listen/start?t=&lt;token&gt;</code> and <code>/listen/stop?t=&lt;token&gt;</code>. Requires <code>arecord</code> and an AudD token (default "test"). Changes here require a restart.</div>
     </div>
     <button type="submit">Save Settings</button>
   </form>
@@ -288,7 +287,7 @@ async function load() {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const values = {};
-  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN','LISTEN_ENABLED','ACOUSTID_API_KEY','ACOUSTID_USER_KEY','LISTEN_DEVICE','LISTEN_SECONDS','LISTEN_INTERVAL_SECONDS']) {
+  for (const name of ['WIIM_HOST','TIDBYT_DEVICE_ID','TIDBYT_API_TOKEN','TIDBYT_INSTALLATION_ID','POLL_SECONDS','CLOCK_STYLE','DISCOGS_TOKEN','DISCOGS_USERNAME','VINYL_BIND','VINYL_PORT','VINYL_TOKEN','LISTEN_ENABLED','AUDD_API_KEY','LISTEN_DEVICE','LISTEN_SECONDS','LISTEN_INTERVAL_SECONDS']) {
     values[name] = form.elements[name].value.trim();
   }
   const r = await fetch(api('/api/settings'), {method:'POST', headers:{'Content-Type':'application/json','X-Vinyl-Token':token}, body:JSON.stringify(values)});

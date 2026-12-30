@@ -380,8 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     listen_config = ListenConfig(
-        api_key=getattr(config, "acoustid_api_key", None),
-        user_key=getattr(config, "acoustid_user_key", None),
+        api_key=getattr(config, "audd_api_key", "test"),
         device=getattr(config, "listen_device", "default"),
         seconds=getattr(config, "listen_seconds", 10),
         interval_seconds=getattr(config, "listen_interval_seconds", 20),
