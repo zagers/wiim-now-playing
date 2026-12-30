@@ -5,12 +5,14 @@ TidByt display, updated automatically for any music source (Radio Paradise, Spot
 TIDAL, DLNA, and so on).
 
 ```
-WiiM (local API)  ->  Mac bridge  ->  TidByt push API  ->  TidByt display
+WiiM (local API)  ->  bridge  ->  TidByt push API  ->  TidByt display
 ```
 
 The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
 animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
-not need a Spotify login or any cloud music account.
+not need a Spotify login or any cloud music account. An optional local web UI lets you show
+a record from your Discogs collection (with NFC tag support), edit settings, and arm a
+microphone listen mode that identifies tracks with AudD.
 
 ## Requirements
 
@@ -98,9 +100,9 @@ make uninstall-agent
 
 ## Run it continuously (Raspberry Pi / Linux systemd)
 
-The bridge itself is portable (it only talks to the WiiM over LAN and the TidByt API
-over HTTPS). On a Raspberry Pi or other always-on Linux host, run it as a `systemd`
-service.
+The bridge itself is portable (WiiM over LAN, TidByt over HTTPS, plus an optional local
+web UI and microphone capture). On a Raspberry Pi or other always-on Linux host, run it
+as a `systemd` service. Requires Python 3.11+.
 
 > **Clock note:** the clock renders local system time. Make sure the host timezone is
 > set correctly (`timedatectl`), or set `Environment=TZ=Your/Timezone` in the service.
@@ -113,6 +115,8 @@ slow source builds on low-RAM armv7l devices:
 ```sh
 sudo apt update
 sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
+# Optional, only for microphone listen mode:
+sudo apt install -y alsa-utils
 git clone https://github.com/zagers/album-art.git ~/wiimart
 cd ~/wiimart
 python3 -m venv --system-site-packages .venv
@@ -147,7 +151,7 @@ Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
 # Optional: keep the clock local without changing the system timezone
-# Environment=TZ=America/New_York
+# Environment=TZ=Your/Timezone
 
 [Install]
 WantedBy=multi-user.target
@@ -212,6 +216,9 @@ No code changes are needed.
   `CLOCK_STYLE` in `.env` to `flip` (80s split-flap) or `nixie` (nixie-tube, 12-hour with
   leading zero); default: `basic`.
 - **No metadata** (Bluetooth, line-in, optical): Displays a `PLAYING VIA <source>` tile.
+- **Listen mode:** An armed listening session takes over the display: the detected
+  song (or a “Listening…” card while no confident match exists) wins over manual vinyl
+  and WiiM. Stopping the session immediately returns to normal WiiM/clock behavior.
 - **Missing art:** Looks up the cover by title/artist on iTunes, then Deezer,
   accepting only confident matches and keeping a generic tile otherwise. Failed fetches
   retry up to 4 times for the same track.
@@ -231,22 +238,30 @@ Add to `.env` (keep this file private):
 ```env
 DISCOGS_TOKEN=your-discogs-personal-access-token
 DISCOGS_USERNAME=your-discogs-username
-VINYL_BIND=0.0.0.0        # listen on LAN so your phone can reach it
+VINYL_BIND=0.0.0.0
 VINYL_PORT=8787
-VINYL_TOKEN=choose-a-random-shared-secret   # optional but recommended
+VINYL_TOKEN=choose-a-random-shared-secret
 ```
 
 Notes:
 - Create a Discogs personal access token in your Discogs account settings.
-- `VINYL_TOKEN` protects play/clear actions. If set, the web UI passes it through automatically
-  when opened with `?t=...`, and NFC URLs should include it.
+  `DISCOGS_USERNAME` is required for collection search.
+- `VINYL_BIND` defaults to `127.0.0.1` (loopback only). Set `0.0.0.0` to reach the web UI
+  from your phone on the LAN. **A LAN bind requires `VINYL_TOKEN`**: without a token, anyone
+  on the same network could open the Settings page and edit `.env`, including your API keys.
+- Generate a strong shared secret with
+  `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
+- `VINYL_TOKEN` protects all pages and actions. When set, the web UI passes it through
+  automatically if opened with `?t=...`, and NFC URLs must include it. The server speaks
+  plain HTTP on your LAN, so the token travels unencrypted and is stored in cleartext in
+  NFC tags and browser history; use this on a trusted home network only.
 
 ### 2. Run / restart
 
 Run `wiimart` as usual (or restart the Pi service). When configured, it logs:
 
 ```text
-Vinyl control: http://0.0.0.0:8787
+Web control: http://0.0.0.0:8787
 ```
 
 Open `http://<pi-lan-ip>:8787/` on your phone (same Wi-Fi), search your collection, and tap
@@ -270,18 +285,115 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `AUDD_API_KEY`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
 The web server starts whenever `VINYL_PORT` is set, even if `DISCOGS_TOKEN` is missing, so you can
 use this page to repair the configuration. Search and play stay disabled until Discogs is configured.
 
+## Listen mode (microphone)
+
+Tap an NFC tag to arm a listening session; the bridge samples the microphone every so often,
+identifies each song with AudD, and pushes a TidByt card with album art for it. This is meant for a record
+player: leave one tag near the turntable to start, and one to stop. There is **no always-on
+detection** — the microphone is only used while a session is armed.
+
+### 1. Pi packages and microphone
+
+```sh
+sudo apt install -y alsa-utils
+arecord -l          # list capture devices; note the card/device numbers
+```
+
+`arecord` captures audio directly from your microphone or HAT. Set `LISTEN_DEVICE` to the ALSA
+device shown by `arecord -l`, for example `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
+
+#### ReSpeaker 2-Mics Pi HAT V2.0 Setup
+
+The ReSpeaker 2-Mics Pi HAT V2.0 uses a Texas Instruments TLV320AIC3104 codec at I2C address `0x18`,
+supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
+
+1. **Install device-tree overlay**:
+   ```sh
+   sudo apt install -y device-tree-compiler i2c-tools
+   curl -sLO https://raw.githubusercontent.com/Seeed-Studio/seeed-linux-dtoverlays/master/overlays/rpi/respeaker-2mic-v2_0-overlay.dts
+   dtc -@ -I dts -O dtb -o respeaker-2mic-v2_0.dtbo respeaker-2mic-v2_0-overlay.dts
+   sudo cp respeaker-2mic-v2_0.dtbo /boot/firmware/overlays/
+   echo "dtoverlay=respeaker-2mic-v2_0" | sudo tee -a /boot/firmware/config.txt
+   sudo reboot
+   ```
+2. **Tune ALSA capture gain & filters**:
+   ```sh
+   # Set ADC High-Pass Filter to eliminate DC bias and 60Hz hum
+   amixer -c seeed2micvoicec cset numid=36 1
+   # Set PGA capture volume to 95 (~47.5 dB)
+   amixer -c seeed2micvoicec cset numid=34 95
+   amixer -c seeed2micvoicec cset numid=35 on
+   sudo alsactl store
+   ```
+3. **Persist 2.5V MICBIAS on boot**:
+   ```sh
+   sudo mkdir -p /etc/systemd/system/wiimart.service.d
+   sudo tee /etc/systemd/system/wiimart.service.d/micbias.conf << 'EOF'
+   [Service]
+   ExecStartPre=+/usr/sbin/i2cset -y -f 1 0x18 25 0x86
+   EOF
+   sudo systemctl daemon-reload
+   ```
+
+### 2. AudD API Token
+
+`AUDD_API_KEY` defaults to `test`, which works out of the box for testing with AudD's public test tier.
+For daily listening, you can obtain a free API token with 300 monthly requests at <https://audd.io>.
+
+### 3. Configure `.env`
+
+```env
+LISTEN_ENABLED=1
+AUDD_API_KEY=test
+LISTEN_DEVICE=default
+LISTEN_SECONDS=10
+LISTEN_INTERVAL_SECONDS=20
+VINYL_PORT=8787
+VINYL_TOKEN=choose-a-random-shared-secret
+```
+
+- `AUDD_API_KEY` defaults to `test` if unset.
+- `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
+- `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
+  gap between samples (5–120, default 20), so one full recognition cycle takes their sum
+  (~30 seconds by default).
+- `VINYL_TOKEN` is required whenever `LISTEN_ENABLED=1` (protects `/listen/start` and `/listen/stop`).
+
+Keep `.env` mode `0600` and private. Restart `wiimart` after changing these values
+(`sudo systemctl restart wiimart` on the Pi, or `make sync-env` on macOS).
+`LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
+always work so an armed session can be disarmed.
+
+### 4. NFC tags / UI
+
+With `VINYL_PORT` and `VINYL_TOKEN` set, two more URLs are available:
+
+- **Start tag:** `http://<pi-lan-ip>:8787/listen/start?t=<VINYL_TOKEN>`
+- **Stop tag:** `http://<pi-lan-ip>:8787/listen/stop?t=<VINYL_TOKEN>`
+
+The web page and Settings page each have **Start listening** / **Stop listening** buttons and
+copy helpers for these URLs. Start clears the manual vinyl selection, arms the session, and shows
+a “Listening…” card until a confident match arrives; repeated ~10-second samples catch each
+song on the album. Stop disarms the session, clears the detected track, and falls straight back
+to WiiM/clock. Transient recognition errors keep the last detected song (or “Listening…”) and
+never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or key is logged.
+
 ## Tests
 
 ```sh
 .venv/bin/python -m pytest -q
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Troubleshooting
 

@@ -18,6 +18,11 @@ KNOWN_KEYS = [
     "VINYL_BIND",
     "VINYL_PORT",
     "VINYL_TOKEN",
+    "LISTEN_ENABLED",
+    "AUDD_API_KEY",
+    "LISTEN_DEVICE",
+    "LISTEN_SECONDS",
+    "LISTEN_INTERVAL_SECONDS",
 ]
 
 
@@ -80,6 +85,7 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
         "TIDBYT_API_TOKEN=old-tidbyt\n"
         "DISCOGS_TOKEN=old-discogs\n"
         "VINYL_TOKEN=old-vinyl\n"
+        "AUDD_API_KEY=old-audd\n"
     )
     store = EnvSettingsStore(env)
 
@@ -88,6 +94,7 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
             "TIDBYT_API_TOKEN": "",
             "DISCOGS_TOKEN": "",
             "VINYL_TOKEN": "",
+            "AUDD_API_KEY": "",
             "CLOCK_STYLE": "basic",
         }
     )
@@ -96,9 +103,82 @@ def test_update_blank_secrets_keep_existing_values(tmp_path: Path):
     assert "TIDBYT_API_TOKEN=old-tidbyt\n" in text
     assert "DISCOGS_TOKEN=old-discogs\n" in text
     assert "VINYL_TOKEN=old-vinyl\n" in text
+    assert "AUDD_API_KEY=old-audd\n" in text
     assert result["TIDBYT_API_TOKEN"] == "old-tidbyt"
     assert result["DISCOGS_TOKEN"] == "old-discogs"
     assert result["VINYL_TOKEN"] == "old-vinyl"
+    assert result["AUDD_API_KEY"] == "old-audd"
+
+
+def test_read_strips_inline_comments(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "VINYL_BIND=0.0.0.0 # listen on LAN\n"
+        'VINYL_TOKEN="abc#def" # comment\n'
+        "CLOCK_STYLE=flip # clock\n"
+    )
+    values = EnvSettingsStore(env).read()
+    assert values["VINYL_BIND"] == "0.0.0.0"
+    assert values["VINYL_TOKEN"] == "abc#def"
+    assert values["CLOCK_STYLE"] == "flip"
+
+
+def test_update_quotes_values_containing_hash(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": "abc#def"})
+
+    assert result["VINYL_TOKEN"] == "abc#def"
+    assert store.read()["VINYL_TOKEN"] == "abc#def"
+
+
+def test_update_round_trips_hash_value_with_both_quotes(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    value = 'a"b\'c#d'
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": value})
+
+    assert result["VINYL_TOKEN"] == value
+    assert store.read()["VINYL_TOKEN"] == value
+
+
+def test_update_round_trips_quoted_values_without_hash(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+    value = '"starts_with_quote'
+
+    result = store.update({"CLOCK_STYLE": "basic", "VINYL_TOKEN": value})
+
+    assert result["VINYL_TOKEN"] == value
+    assert store.read()["VINYL_TOKEN"] == value
+
+
+def test_update_rejects_newlines_in_values(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    store = EnvSettingsStore(env)
+
+    import pytest
+    for sep in ("\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+        with pytest.raises(ValueError, match="newlines"):
+            store.update({"CLOCK_STYLE": f"basic{sep}INJECTED=1"})
+
+
+
+
+def test_update_tightens_world_readable_env_mode(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("CLOCK_STYLE=basic\n")
+    os.chmod(env, 0o644)
+
+    EnvSettingsStore(env).update({"CLOCK_STYLE": "flip"})
+
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
 
 
 def test_update_preserves_env_file_mode(tmp_path: Path):

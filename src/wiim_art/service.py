@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import threading
 import time
 from datetime import datetime
@@ -11,6 +10,7 @@ from pathlib import Path
 
 from .config import CLOCK_STYLES, ROOT
 from .covers import CoverCache, fetch_cover, lookup_cover
+from .listen import ListenConfig, ListenSession, listening_track
 from .render import render
 from .tidbyt import TidbytClient
 from .wiim import Track, WiimClient, WiimError
@@ -39,9 +39,10 @@ def fetchable_url(track: Track) -> str | None:
 
 def cover_for(track: Track, covers: CoverCache | None) -> bytes | None:
     """Return cover bytes for a track, using the cache and fallback lookup."""
-    if covers is None:
+    if covers is None or (track.source == "Listening" and not track.artist):
         return None
     key = cover_key(track)
+
     cached = covers.get(key)
     if cached is not None:
         return cached
@@ -64,6 +65,7 @@ class Bridge:
         clock=time.monotonic,
         clock_style: str = "basic",
         vinyl=None,
+        listen=None,
     ) -> None:
         self._wiim = wiim
         self._tidbyt = tidbyt
@@ -72,8 +74,10 @@ class Bridge:
         self._clock = clock
         self.clock_style = clock_style
         self._vinyl = vinyl
+        self._listen = listen
         self._wake = threading.Event()
         self._was_vinyl_override = False
+        self._was_listening = False
         self.poll_seconds = 2.0
 
         self._last_key: tuple | None = None
@@ -127,6 +131,16 @@ class Bridge:
     def _note_success(self) -> None:
         self._failure_count = 0
         self._backoff_until = 0.0
+
+    def _force_refresh(self) -> None:
+        """Bypass grace/debounce so an explicit override change renders now."""
+
+        self._pending_key = None
+        self._pending_since = None
+        self._last_key = None
+        self._idle_since = 0.0
+        self._last_idle_minute = None
+        self._last_image = None
 
     def _render(self, track: Track | None, cover: bytes | None) -> bytes:
         try:
@@ -202,9 +216,10 @@ class Bridge:
         else:
             cover = self._covers.get(cover_key(track)) if self._covers else None
 
+        is_listening_placeholder = track.source == "Listening" and not track.artist
         if cover is None:
-            self._cover_missing = True
-            if pending and self._last_image is not None:
+            self._cover_missing = not is_listening_placeholder
+            if pending and self._last_image is not None and not is_listening_placeholder:
                 since = self._pending_since if self._pending_since is not None else now
                 if now - since < DEBOUNCE_SECONDS:
                     return False
@@ -233,6 +248,18 @@ class Bridge:
         now = self._clock() if now is None else now
         if now < self._backoff_until:
             return False
+        listen_state = self._listen.snapshot() if self._listen is not None else None
+        if listen_state is not None and listen_state.enabled:
+            self._was_listening = True
+            self._was_vinyl_override = False
+            self._paused_since = None
+            return self._tick_track(
+                listen_state.detected_track or listening_track(), now
+            )
+        if self._was_listening:
+            self._was_listening = False
+            self._paused_since = None
+            self._force_refresh()
         override = self._vinyl.get() if self._vinyl is not None else None
         if override is not None:
             self._was_vinyl_override = True
@@ -241,12 +268,7 @@ class Bridge:
         if self._was_vinyl_override:
             # Vinyl was cleared; force immediate refresh back to WiiM/clock.
             self._was_vinyl_override = False
-            self._pending_key = None
-            self._pending_since = None
-            self._last_key = None
-            self._idle_since = 0.0  # bypass idle grace on explicit clear
-            self._last_idle_minute = None
-            self._last_image = None
+            self._force_refresh()
         try:
             track = self._wiim.get_state()
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
@@ -358,12 +380,26 @@ def main(argv: list[str] | None = None) -> int:
         LOG.info("Saved preview to %s", args.preview)
         return 0
 
+    listen_config = ListenConfig(
+        api_key=getattr(config, "audd_api_key", "test"),
+        device=getattr(config, "listen_device", "default"),
+        seconds=getattr(config, "listen_seconds", 10),
+        interval_seconds=getattr(config, "listen_interval_seconds", 20),
+    )
+    bridge: Bridge | None = None
+
+    def wake_bridge() -> None:
+        if bridge is not None:
+            bridge.request_wake()
+
+    listen_session = ListenSession(listen_config, on_change=wake_bridge)
     bridge = Bridge(
         wiim,
         tidbyt,
         covers,
         clock_style=getattr(config, "clock_style", "basic"),
         vinyl=vinyl,
+        listen=listen_session,
     )
     bridge.poll_seconds = config.poll_seconds
 
@@ -389,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
             on_change=bridge.request_wake,
             settings_store=EnvSettingsStore(env_path),
             on_clock_style=bridge.set_clock_style,
+            listen=listen_session,
+            listen_enabled=getattr(config, "listen_enabled", False),
         )
         web.start()
         LOG.info("Web control: http://%s:%s", getattr(config, "vinyl_bind", "127.0.0.1"), vinyl_port)

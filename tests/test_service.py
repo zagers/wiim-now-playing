@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from wiim_art.config import Config
 from wiim_art.covers import CoverCache
+from wiim_art.listen import ListenConfig, ListenSession, ListenState, listening_track
 from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.settings import EnvSettingsStore
 from wiim_art.vinyl import VinylOverride
@@ -141,6 +142,99 @@ def test_vinyl_override_pushes_and_skips_wiim():
     assert tid.pushed[-1] == b"Vinyl:Nevermind"
     # still shows vinyl, not WiiM
     assert b.tick(now=2) is False
+
+
+class FakeListen:
+    def __init__(self, state: ListenState):
+        self.state = state
+
+    def snapshot(self) -> ListenState:
+        return self.state
+
+
+def _detected_track(title="Detected"):
+    return Track(title, "Artist", "Album", None, "Detected", True, True, 0, 0, "mbid:1")
+
+
+def test_armed_listening_shows_placeholder_ahead_of_vinyl_and_wiiM():
+    tid = FakeTidbyt()
+    vinyl = VinylOverride()
+    vinyl.set(_track("Vinyl"))
+    listen = FakeListen(ListenState(enabled=True, status="listening"))
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        vinyl=vinyl,
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == "Listening…".encode()
+
+
+def test_detected_track_shows_instead_of_placeholder():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Detected"
+
+
+def test_disarmed_listening_preserves_vinyl_priority():
+    tid = FakeTidbyt()
+    vinyl = VinylOverride()
+    vinyl.set(_track("Vinyl"))
+    listen = FakeListen(ListenState(enabled=False))
+    bridge = Bridge(
+        FakeWiim(_track("WiiM")),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        vinyl=vinyl,
+        listen=listen,
+    )
+
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Vinyl"
+
+
+def test_disabling_listening_returns_to_idle_clock_immediately():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(None),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+    assert bridge.tick(now=0) is True
+    assert tid.pushed[-1] == b"Detected"
+
+    listen.state = ListenState(enabled=False)
+    assert bridge.tick(now=10) is True
+    assert tid.pushed[-1] == b"idle"
 
 
 def test_cleared_vinyl_override_falls_back_to_idle_clock():
@@ -281,6 +375,41 @@ def test_cover_for_treats_non_http_url_as_missing(monkeypatch):
     art_track = Track(**{**track.__dict__, "art_url": "file:///cover.jpg"})
     assert cover_for(art_track, CoverCache()) == b"lookup"
     assert called
+
+
+def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
+    )
+    from wiim_art.listen import listening_track
+    track = listening_track()
+    assert cover_for(track, CoverCache()) is None
+    assert called == []
+
+
+def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
+    from wiim_art.listen import ListenConfig, ListenSession
+    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session.enable()
+    try:
+        tidbyt = FakeTidbyt()
+        b = Bridge(
+            FakeWiim(None),
+            tidbyt,
+            CoverCache(),
+            renderer=lambda t, c, **k: b"frame",
+            listen=session,
+        )
+        # Set a previous image so debounce would take effect if cover was considered missing
+        b._last_image = b"previous_clock"
+        assert b.tick(now=10.0) is True
+        assert b._cover_missing is False
+        assert tidbyt.pushed == [b"frame"]
+    finally:
+        session.disable()
+
+
 
 
 def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
@@ -514,9 +643,22 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         vinyl_token="lan",
         discogs_token=None,
         discogs_username=None,
+        listen_enabled=True,
+        audd_api_key="my-audd-key",
+        listen_device="plughw:1,0",
+        listen_seconds=8,
+        listen_interval_seconds=30,
     )
+    bridges = []
+    real_init = Bridge.__init__
+
+    def recording_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        bridges.append(self)
+
     monkeypatch.setattr(Config, "load", staticmethod(lambda: cfg))
     monkeypatch.setattr("wiim_art.web.VinylWebServer", FakeWebServer)
+    monkeypatch.setattr(Bridge, "__init__", recording_init)
     monkeypatch.setattr(Bridge, "run_forever", lambda self: None)
     from wiim_art.service import main
 
@@ -528,3 +670,15 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
     assert isinstance(web.kwargs["settings_store"], EnvSettingsStore)
     assert callable(web.kwargs["on_clock_style"])
     assert web.kwargs["token"] == "lan"
+
+    assert len(bridges) == 1
+    listen_session = web.kwargs["listen"]
+    assert isinstance(listen_session, ListenSession)
+    assert web.kwargs["listen_enabled"] is True
+    assert listen_session._config == ListenConfig(
+        api_key="my-audd-key",
+        device="plughw:1,0",
+        seconds=8,
+        interval_seconds=30,
+    )
+    assert bridges[0]._listen is listen_session

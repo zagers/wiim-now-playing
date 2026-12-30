@@ -1,4 +1,5 @@
-.env
+.env*
+!.env.example
 .venv/
 __pycache__/
 *.py[cod]
@@ -7,6 +8,12 @@ __pycache__/
 dist/
 build/
 *.log
+*.tmp
+*.wav
+*.key
+*.pem
+id_rsa*
+id_ed25519*
 preview.png
 preview.webp
 .DS_Store

@@ -49,6 +49,17 @@ def test_render_paused_track_has_paused_subtitle():
     assert getattr(im, "is_animated", False) is True
 
 
+def test_render_listening_placeholder_only_shows_text_card():
+    from wiim_art.listen import listening_track
+    track = listening_track()
+    data = render(track, None)
+    im = Image.open(BytesIO(data))
+    assert im.size == (64, 32)
+    # Single card without album art animation
+    assert getattr(im, "is_animated", False) is False or im.n_frames == 1
+
+
+
 def test_render_idle_and_input_remain_64x32():
     for out in (render_idle(datetime(2026, 12, 13, 12, 0)), render_input("Bluetooth")):
         im = Image.open(BytesIO(out))
