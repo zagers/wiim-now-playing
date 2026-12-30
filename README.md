@@ -187,8 +187,9 @@ rm -f ~/Library/LaunchAgents/com.wiimart.plist
 
 The first push creates an installation called `wiimart`. In the TidByt phone
 app, open your device, find that installation, and pin it (or keep it in the rotation).
-The bridge updates that installation in the background, so night mode and
-other apps are not disturbed.
+Track changes push immediately (foreground) so a newly detected song shows up
+right away; idle clock updates push in the background, so night mode and other
+apps are not disturbed while nothing is playing.
 
 ## Rotating the API key
 

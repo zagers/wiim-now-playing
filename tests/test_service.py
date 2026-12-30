@@ -25,9 +25,11 @@ class FakeWiim:
 class FakeTidbyt:
     def __init__(self):
         self.pushed = []
+        self.pushes = []
 
     def push_image(self, image_data, background=True):
         self.pushed.append(image_data)
+        self.pushes.append((image_data, background))
 
     def push_png(self, png, background=True):
         self.push_image(png, background=background)
@@ -680,3 +682,44 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         interval_seconds=30,
     )
     assert bridges[0]._listen is listen_session
+
+
+def test_track_change_push_is_foreground():
+    tid = FakeTidbyt()
+    b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: t.title.encode())
+    assert b.tick(now=0) is True
+    assert tid.pushes == [(b"A", False)]
+
+
+def test_idle_clock_push_stays_in_background():
+    tid = FakeTidbyt()
+    wiim = FakeWiim(_track("A"))
+    b = Bridge(
+        wiim,
+        tid,
+        None,
+        renderer=lambda t, c: b"idle" if t is None else b"track",
+    )
+    b.tick(now=0)
+    wiim.track = None
+    assert b.tick(now=10.0) is False  # idle grace starts here
+    assert b.tick(now=40.0) is True
+    assert tid.pushes[-1] == (b"idle", True)
+
+
+def test_detected_track_push_is_foreground():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(None),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+    assert bridge.tick(now=0) is True
+    assert tid.pushes == [(b"Detected", False)]
