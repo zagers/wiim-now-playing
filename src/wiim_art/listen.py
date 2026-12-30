@@ -186,7 +186,7 @@ def recognize_once(
                 rms,
                 time.monotonic() - started,
             )
-            shazam = client or Shazam(endpoint="discovery", scan_windows=2)
+            shazam = client or Shazam(endpoint="discovery", scan_windows=3)
             t0 = time.monotonic()
             try:
                 match = shazam.recognize(str(wav_path))

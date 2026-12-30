@@ -309,7 +309,7 @@ def test_shazamlite_high_frequency_band_is_restored():
     assert len(signature.frequency_band_to_sound_peaks[FrequencyBand.hz_3500_5500]) > 0
 
 
-def test_recognize_once_uses_discovery_backend_with_two_windows(monkeypatch, tmp_path):
+def test_recognize_once_uses_discovery_backend_with_three_windows(monkeypatch, tmp_path):
     monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
 
     def fake_popen(args, **kwargs):
@@ -330,7 +330,7 @@ def test_recognize_once_uses_discovery_backend_with_two_windows(monkeypatch, tmp
     track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
     assert track is not None
     assert track.title == "Heartbreaker"
-    assert created == [{"endpoint": "discovery", "scan_windows": 2}]
+    assert created == [{"endpoint": "discovery", "scan_windows": 3}]
 
 
 def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
