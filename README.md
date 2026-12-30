@@ -316,7 +316,7 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
 
 1. **Install device-tree overlay**:
    ```sh
-   sudo apt install -y device-tree-compiler
+   sudo apt install -y device-tree-compiler i2c-tools
    curl -sLO https://raw.githubusercontent.com/Seeed-Studio/seeed-linux-dtoverlays/master/overlays/rpi/respeaker-2mic-v2_0-overlay.dts
    dtc -@ -I dts -O dtb -o respeaker-2mic-v2_0.dtbo respeaker-2mic-v2_0-overlay.dts
    sudo cp respeaker-2mic-v2_0.dtbo /boot/firmware/overlays/
@@ -337,7 +337,7 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    sudo mkdir -p /etc/systemd/system/wiimart.service.d
    sudo tee /etc/systemd/system/wiimart.service.d/micbias.conf << 'EOF'
    [Service]
-   ExecStartPre=/usr/sbin/i2cset -y -f 1 0x18 25 0x86
+   ExecStartPre=+/usr/sbin/i2cset -y -f 1 0x18 25 0x86
    EOF
    sudo systemctl daemon-reload
    ```
@@ -355,6 +355,8 @@ AUDD_API_KEY=test
 LISTEN_DEVICE=default
 LISTEN_SECONDS=10
 LISTEN_INTERVAL_SECONDS=20
+VINYL_PORT=8787
+VINYL_TOKEN=choose-a-random-shared-secret
 ```
 
 - `AUDD_API_KEY` defaults to `test` if unset.
@@ -362,16 +364,16 @@ LISTEN_INTERVAL_SECONDS=20
 - `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
   gap between samples (5–120, default 20), so one full recognition cycle takes their sum
   (~30 seconds by default).
+- `VINYL_TOKEN` is required whenever `LISTEN_ENABLED=1` (protects `/listen/start` and `/listen/stop`).
 
 Keep `.env` mode `0600` and private. Restart `wiimart` after changing these values
 (`sudo systemctl restart wiimart` on the Pi, or `make sync-env` on macOS).
 `LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
-always work so an armed session can be disarmed. With a LAN bind and `VINYL_TOKEN` set, anyone
-who has the token can also arm the microphone via `/listen/start`.
+always work so an armed session can be disarmed.
 
 ### 4. NFC tags / UI
 
-With `VINYL_PORT` set (and `VINYL_TOKEN` if configured), two more URLs are available:
+With `VINYL_PORT` and `VINYL_TOKEN` set, two more URLs are available:
 
 - **Start tag:** `http://<pi-lan-ip>:8787/listen/start?t=<VINYL_TOKEN>`
 - **Stop tag:** `http://<pi-lan-ip>:8787/listen/stop?t=<VINYL_TOKEN>`

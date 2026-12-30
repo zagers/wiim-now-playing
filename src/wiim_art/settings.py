@@ -62,7 +62,7 @@ class EnvSettingsStore:
     def update(self, values: dict[str, str]) -> dict[str, str]:
         with self._lock:
             for k, v in values.items():
-                if "\r" in str(v) or "\n" in str(v):
+                if len(f"{v}x".splitlines()) > 1:
                     raise ValueError(f"Setting {k} cannot contain newlines")
             current = self.read()
             merged = dict(current)

@@ -164,11 +164,10 @@ def test_update_rejects_newlines_in_values(tmp_path: Path):
     store = EnvSettingsStore(env)
 
     import pytest
-    with pytest.raises(ValueError, match="newlines"):
-        store.update({"CLOCK_STYLE": "basic\nINJECTED=1"})
+    for sep in ("\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+        with pytest.raises(ValueError, match="newlines"):
+            store.update({"CLOCK_STYLE": f"basic{sep}INJECTED=1"})
 
-    with pytest.raises(ValueError, match="newlines"):
-        store.update({"CLOCK_STYLE": "basic\rINJECTED=1"})
 
 
 

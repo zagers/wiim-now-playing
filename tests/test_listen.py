@@ -1,4 +1,3 @@
-import json
 import subprocess
 import threading
 from pathlib import Path
@@ -72,22 +71,42 @@ def test_listen_session_enable_and_disable_update_snapshot():
     session.disable()
 
 
-def test_listen_session_rapid_enable_disable_cycles():
-    active_runs = []
+def test_listen_session_stale_generation_aborts_and_does_not_mutate_state():
+    in_flight_barrier = threading.Event()
+    worker_can_finish = threading.Event()
+    gen1_uploaded = []
 
     def mock_recognizer(config, should_stop=None):
-        active_runs.append(1)
-        return _track()
+        if not in_flight_barrier.is_set():
+            in_flight_barrier.set()
+            worker_can_finish.wait(timeout=2.0)
+            if should_stop and should_stop():
+                return None
+            gen1_uploaded.append(True)
+            return _track("Old Song")
+        return _track("New Song")
 
     session = ListenSession(ListenConfig(api_key="key", interval_seconds=1), recognizer=mock_recognizer)
-    for _ in range(10):
-        assert session.enable() is True
-        assert session.disable() is True
-
-    # Final enable should reliably have a running worker thread
     assert session.enable() is True
-    assert session.snapshot().enabled is True
+    # Wait until worker starts recognition
+    assert in_flight_barrier.wait(timeout=2.0) is True
+
+    # User disables and immediately re-enables (new generation)
+    assert session.disable() is True
+    assert session.enable() is True
+    assert session.snapshot().detected_track is None
+
+    # Unblock old worker
+    worker_can_finish.set()
+    import time
+    time.sleep(0.1)
+
+    # State must NOT be overwritten by the old worker
+    state = session.snapshot()
+    assert state.detected_track != _track("Old Song")
+    assert gen1_uploaded == []
     session.disable()
+
 
 
 def test_listen_session_logs_sanitized_warning_on_failure(caplog):
@@ -162,10 +181,11 @@ def test_parse_audd_returns_none_for_no_match():
 def test_parse_audd_raises_listen_error_on_api_error():
     payload = {
         "status": "error",
-        "error": {"error_code": 900, "error_message": "User with the API key does not exist"},
+        "error": {"error_code": 900, "error_message": "User with the API key secret-abc does not exist\nINJECTED"},
     }
-    with pytest.raises(ListenError, match="AudD error 900: User with the API key does not exist"):
-        parse_audd(payload)
+    with pytest.raises(ListenError, match="AudD error 900: User with the API key \\[REDACTED\\] does not exist INJECTED"):
+        parse_audd(payload, api_key="secret-abc")
+
 
 
 
@@ -185,6 +205,24 @@ def _audd_payload():
     }
 
 
+class _FakeProc:
+    def __init__(self, args, exit_code=0):
+        self.args = list(args)
+        self.returncode = exit_code
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def terminate(self):
+        pass
+
+    def kill(self):
+        pass
+
+
 def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
@@ -192,13 +230,13 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp
     calls = []
     paths = []
 
-    def fake_run(args, **kwargs):
+    def fake_popen(args, **kwargs):
         calls.append(list(args))
         if args[0] == "arecord":
             path = Path(args[-1])
             path.write_bytes(b"RIFF" + b"\x00" * 100)
             paths.append(path)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
     request_calls = []
@@ -210,7 +248,7 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp
             json=lambda: _audd_payload(),
         )
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
     monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
     track = recognize_once(
@@ -238,18 +276,18 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     )
     paths = []
 
-    def fake_run(args, **kwargs):
+    def fake_popen(args, **kwargs):
         if args[0] == "arecord":
             path = Path(args[-1])
             path.write_bytes(b"RIFF")
             paths.append(path)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
     def fake_post(*a, **k):
         raise requests.RequestException("network down")
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
     monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
     with pytest.raises(ListenError, match="network down|RequestException"):
@@ -259,13 +297,47 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     assert not paths[0].exists()
 
 
+def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+    )
+
+    def fake_popen(args, **kwargs):
+        return _FakeProc(args, 1)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    with pytest.raises(ListenError, match="exit code 1"):
+        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
+
+
+def test_recognize_once_reports_http_status_code(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+    )
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    def fake_post(*a, **k):
+        resp = requests.Response()
+        resp.status_code = 502
+        raise requests.HTTPError("Bad Gateway", response=resp)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
+
+    with pytest.raises(ListenError, match="HTTP 502"):
+        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
+
+
 def test_recognize_once_returns_none_for_no_match(monkeypatch):
-    def fake_run(args, **kwargs):
+    def fake_popen(args, **kwargs):
         if args[0] == "arecord":
             Path(args[-1]).write_bytes(b"RIFF")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
     monkeypatch.setattr(
         "wiim_art.listen.requests.post",
         lambda *a, **k: SimpleNamespace(
@@ -283,19 +355,19 @@ def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
     paths = []
     post_called = []
 
-    def fake_run(args, **kwargs):
+    def fake_popen(args, **kwargs):
         if args[0] == "arecord":
             path = Path(args[-1])
             path.write_bytes(b"RIFF")
             paths.append(path)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
     def fake_post(*a, **k):
         post_called.append(True)
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: _audd_payload())
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
     monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
     track = recognize_once(
@@ -306,6 +378,7 @@ def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
     assert track is None
     assert post_called == []
     assert not paths[0].exists()
+
 
 
 def test_recognize_once_requires_api_key():
@@ -331,6 +404,7 @@ def _armed_session(recognizer, on_change=None):
         ListenConfig(api_key="key"), recognizer=recognizer, on_change=on_change
     )
     session._state = ListenState(enabled=True, status="listening")
+    session._stop.clear()
     return session
 
 
@@ -405,9 +479,11 @@ def test_disable_during_recognition_keeps_session_disabled():
     session = ListenSession(ListenConfig(api_key="key"), recognizer=recognizer)
     assert session.enable() is True
     assert entered.wait(timeout=1)
+    thread = session._thread
     assert session.disable() is True
     release.set()
-    session._thread.join(timeout=1)
+    thread.join(timeout=1)
+    assert thread.is_alive() is False
 
     state = session.snapshot()
     assert state.enabled is False
@@ -425,6 +501,7 @@ def test_worker_stops_when_disabled():
     session = ListenSession(ListenConfig(api_key="key"), recognizer=recognizer)
     assert session.enable() is True
     assert started.wait(timeout=1)
+    thread = session._thread
     assert session.disable() is True
-    session._thread.join(timeout=1)
-    assert session._thread.is_alive() is False
+    thread.join(timeout=1)
+    assert thread.is_alive() is False

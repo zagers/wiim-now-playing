@@ -508,7 +508,7 @@ class VinylWebServer:
 
             def _validate_settings(self, body: dict) -> tuple[dict[str, str] | None, str | None, bool]:
                 for k, v in body.items():
-                    if "\r" in str(v) or "\n" in str(v):
+                    if len(f"{v}x".splitlines()) > 1:
                         return None, "Setting values cannot contain newlines", False
                 values = {key: str(body.get(key, "") or "").strip() for key in KNOWN_KEYS}
                 current = outer.settings_store.read()
@@ -537,11 +537,11 @@ class VinylWebServer:
                     if not 1 <= port <= 65535:
                         return None, "VINYL_PORT must be between 1 and 65535", False
                 bind = values["VINYL_BIND"] or "127.0.0.1"
-                if port and not is_loopback_bind(bind) and not values["VINYL_TOKEN"]:
-                    return None, "VINYL_TOKEN is required when VINYL_BIND is not loopback", False
                 values["LISTEN_ENABLED"] = values["LISTEN_ENABLED"] or "0"
                 if values["LISTEN_ENABLED"] == "1" and not values["VINYL_TOKEN"]:
                     return None, "VINYL_TOKEN is required when LISTEN_ENABLED is on", False
+                if port and not is_loopback_bind(bind) and not values["VINYL_TOKEN"]:
+                    return None, "VINYL_TOKEN is required when VINYL_BIND is not loopback", False
                 values["LISTEN_DEVICE"] = values["LISTEN_DEVICE"] or "default"
                 values["LISTEN_SECONDS"] = values["LISTEN_SECONDS"] or "10"
                 values["LISTEN_INTERVAL_SECONDS"] = (

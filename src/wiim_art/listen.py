@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import inspect
 import logging
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -87,7 +89,16 @@ def _extract_art_url(result: dict) -> str | None:
     return None
 
 
-def parse_audd(payload: object) -> RecognitionResult | None:
+def _sanitize_error_message(msg: str, api_key: str | None = None) -> str:
+    clean = " ".join(msg.split())
+    if api_key and api_key in clean:
+        clean = clean.replace(api_key, "[REDACTED]")
+    if len(clean) > 120:
+        clean = clean[:117] + "..."
+    return clean
+
+
+def parse_audd(payload: object, api_key: str | None = None) -> RecognitionResult | None:
     """Parse song metadata and artwork from an AudD recognition response."""
 
     if not isinstance(payload, dict):
@@ -96,7 +107,8 @@ def parse_audd(payload: object) -> RecognitionResult | None:
         err = payload.get("error")
         code = err.get("error_code") if isinstance(err, dict) else "unknown"
         msg = err.get("error_message") if isinstance(err, dict) else "AudD API error"
-        raise ListenError(f"AudD error {code}: {msg}")
+        sanitized = _sanitize_error_message(str(msg), api_key=api_key)
+        raise ListenError(f"AudD error {code}: {sanitized}")
     if payload.get("status") != "success":
         return None
     result = payload.get("result")
@@ -117,8 +129,13 @@ def parse_audd(payload: object) -> RecognitionResult | None:
     )
 
 
-def _capture(device: str, seconds: int, path: Path) -> None:
-    subprocess.run(
+def _capture(
+    device: str,
+    seconds: int,
+    path: Path,
+    should_stop: Callable[[], bool] | None = None,
+) -> None:
+    proc = subprocess.Popen(
         [
             "arecord",
             "-q",
@@ -132,10 +149,29 @@ def _capture(device: str, seconds: int, path: Path) -> None:
             "wav",
             str(path),
         ],
-        check=True,
-        capture_output=True,
-        timeout=seconds + 10,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
     )
+    deadline = time.monotonic() + seconds + 10
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        if should_stop is not None and should_stop():
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except (subprocess.TimeoutExpired, OSError):
+                proc.kill()
+            return
+        time.sleep(0.05)
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except (subprocess.TimeoutExpired, OSError):
+            proc.kill()
+    if proc.returncode not in (0, None):
+        raise subprocess.CalledProcessError(proc.returncode, proc.args)
 
 
 def recognize_once(
@@ -149,7 +185,7 @@ def recognize_once(
     try:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
-            _capture(config.device, config.seconds, wav_path)
+            _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
                 return None
             with open(wav_path, "rb") as audio_file:
@@ -161,7 +197,7 @@ def recognize_once(
                     headers={"User-Agent": USER_AGENT},
                 )
             response.raise_for_status()
-            result = parse_audd(response.json())
+            result = parse_audd(response.json(), api_key=config.api_key)
             if result is None:
                 return None
             return Track(
@@ -176,6 +212,11 @@ def recognize_once(
                 duration=0,
                 track_id=None,
             )
+    except subprocess.CalledProcessError as exc:
+        raise ListenError(f"arecord failed with exit code {exc.returncode}") from exc
+    except requests.HTTPError as exc:
+        code = exc.response.status_code if exc.response is not None else "error"
+        raise ListenError(f"AudD HTTP {code}") from exc
     except (OSError, subprocess.SubprocessError, requests.RequestException) as exc:
         raise ListenError(f"listen recognition failed: {type(exc).__name__}") from exc
 
@@ -198,10 +239,23 @@ class ListenSession:
         self._stop.set()
         self._thread: threading.Thread | None = None
         self._generation = 0
+        self._recognizer_takes_stop = False
+        if callable(self._recognizer):
+            try:
+                sig = inspect.signature(self._recognizer)
+                self._recognizer_takes_stop = "should_stop" in sig.parameters
+            except (ValueError, TypeError):
+                pass
 
     def snapshot(self) -> ListenState:
         with self._lock:
             return replace(self._state)
+
+    def _is_stopped(self, gen: int | None = None) -> bool:
+        with self._lock:
+            if gen is not None and self._generation != gen:
+                return True
+            return self._stop.is_set() or not self._state.enabled
 
     def enable(self) -> bool:
         with self._lock:
@@ -221,44 +275,45 @@ class ListenSession:
             self._generation += 1
             self._state = ListenState()
             self._stop.set()
+            self._thread = None
         return changed
 
     def _run(self, gen: int) -> None:
         try:
-            while not self._stop.is_set():
-                with self._lock:
-                    if self._generation != gen or not self._state.enabled:
-                        break
-                self.listen_once()
-                with self._lock:
-                    if self._generation != gen or self._stop.is_set():
-                        break
-                self._wait()
+            while not self._is_stopped(gen):
+                self.listen_once(gen)
+                if self._is_stopped(gen):
+                    break
+                self._wait(gen)
         finally:
             with self._lock:
                 if self._generation == gen:
                     self._thread = None
 
-    def _wait(self) -> None:
+    def _wait(self, gen: int | None = None) -> None:
         if self._sleep is not None:
             self._sleep(self._config.interval_seconds)
         else:
-            self._stop.wait(self._config.interval_seconds)
+            deadline = time.monotonic() + self._config.interval_seconds
+            while time.monotonic() < deadline and not self._is_stopped(gen):
+                time.sleep(0.05)
 
-    def listen_once(self) -> None:
-        current = self.snapshot()
-        if not current.enabled:
+    def listen_once(self, gen: int | None = None) -> None:
+        if self._is_stopped(gen):
             return
+        stop_check = (lambda: self._is_stopped(gen)) if gen is not None else self._stop.is_set
         try:
-            try:
-                track = self._recognizer(self._config, should_stop=self._stop.is_set)
-            except TypeError:
+            if self._recognizer_takes_stop:
+                track = self._recognizer(self._config, should_stop=stop_check)
+            else:
                 track = self._recognizer(self._config)
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
+            if self._is_stopped(gen):
+                return
             error_msg = str(exc).strip() or type(exc).__name__
             LOG.warning("Listen recognition error: %s", error_msg)
             with self._lock:
-                if not self._state.enabled:
+                if self._is_stopped(gen):
                     return
                 self._state = ListenState(
                     enabled=True,
@@ -268,9 +323,12 @@ class ListenSession:
                 )
             return
 
+        if self._is_stopped(gen):
+            return
+
         if track is None:
             with self._lock:
-                if not self._state.enabled:
+                if self._is_stopped(gen):
                     return
                 self._state = ListenState(
                     enabled=True,
@@ -280,7 +338,7 @@ class ListenSession:
             return
 
         with self._lock:
-            if not self._state.enabled:
+            if self._is_stopped(gen):
                 return
             changed = (
                 self._state.detected_track is None
@@ -291,7 +349,7 @@ class ListenSession:
                 status="matched",
                 detected_track=track if changed else self._state.detected_track,
             )
-        if changed and self._on_change is not None and self.snapshot().enabled:
+        if changed and self._on_change is not None and not self._is_stopped(gen):
             try:
                 self._on_change()
             except Exception:  # noqa: BLE001 - bridge wake must not break listening
