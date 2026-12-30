@@ -10,13 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import requests
+from shazamlite import Shazam
 
-from .covers import USER_AGENT
 from .wiim import Track
 
-AUDD_URL = "https://api.audd.io/"
-AUDD_TIMEOUT = 15.0
 LOG = logging.getLogger("wiim_art")
 
 
@@ -26,7 +23,6 @@ class ListenError(RuntimeError):
 
 @dataclass(frozen=True)
 class ListenConfig:
-    api_key: str = "test"
     device: str = "default"
     seconds: int = 10
     interval_seconds: int = 20
@@ -63,70 +59,6 @@ class RecognitionResult:
     artist: str
     album: str
     art_url: str | None = None
-
-
-def _extract_art_url(result: dict) -> str | None:
-    spotify = result.get("spotify")
-    if isinstance(spotify, dict):
-        album = spotify.get("album")
-        if isinstance(album, dict):
-            images = album.get("images")
-            if isinstance(images, list) and images:
-                first = images[0]
-                if isinstance(first, dict):
-                    url = first.get("url")
-                    if isinstance(url, str) and url.startswith(("http://", "https://")):
-                        return url
-
-    apple = result.get("apple_music")
-    if isinstance(apple, dict):
-        artwork = apple.get("artwork")
-        if isinstance(artwork, dict):
-            url = artwork.get("url")
-            if isinstance(url, str) and url.startswith(("http://", "https://")):
-                return url.replace("{w}x{h}", "600x600")
-
-    return None
-
-
-def _sanitize_error_message(msg: str, api_key: str | None = None) -> str:
-    clean = " ".join(msg.split())
-    if api_key and api_key in clean:
-        clean = clean.replace(api_key, "[REDACTED]")
-    if len(clean) > 120:
-        clean = clean[:117] + "..."
-    return clean
-
-
-def parse_audd(payload: object, api_key: str | None = None) -> RecognitionResult | None:
-    """Parse song metadata and artwork from an AudD recognition response."""
-
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("status") == "error":
-        err = payload.get("error")
-        code = err.get("error_code") if isinstance(err, dict) else "unknown"
-        msg = err.get("error_message") if isinstance(err, dict) else "AudD API error"
-        sanitized = _sanitize_error_message(str(msg), api_key=api_key)
-        raise ListenError(f"AudD error {code}: {sanitized}")
-    if payload.get("status") != "success":
-        return None
-    result = payload.get("result")
-    if not isinstance(result, dict):
-        return None
-    title = str(result.get("title") or "").strip()
-    artist = str(result.get("artist") or "").strip()
-    album = str(result.get("album") or "").strip()
-    if not title or not artist:
-        return None
-
-    art_url = _extract_art_url(result)
-    return RecognitionResult(
-        title=title,
-        artist=artist,
-        album=album,
-        art_url=art_url,
-    )
 
 
 def _capture(
@@ -177,34 +109,35 @@ def _capture(
 def recognize_once(
     config: ListenConfig,
     should_stop: Callable[[], bool] | None = None,
+    client: object = None,
 ) -> Track | None:
-    """Capture one sample, identify it, and return a detected track."""
+    """Capture one sample, identify it with Shazam, and return a detected track."""
 
-    if not config.api_key:
-        raise ListenError("AUDD_API_KEY is required for listen mode")
     try:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
                 return None
-            with open(wav_path, "rb") as audio_file:
-                response = requests.post(
-                    AUDD_URL,
-                    data={"api_token": config.api_key, "return": "apple_music,spotify"},
-                    files={"file": audio_file},
-                    timeout=AUDD_TIMEOUT,
-                    headers={"User-Agent": USER_AGENT},
-                )
-            response.raise_for_status()
-            result = parse_audd(response.json(), api_key=config.api_key)
-            if result is None:
+            shazam = client or Shazam()
+            match = shazam.recognize(str(wav_path))
+            if not match:
                 return None
+            title = str(getattr(match, "title", "") or "").strip()
+            artist = str(getattr(match, "artist", "") or "").strip()
+            if not title or not artist:
+                return None
+            cover = getattr(match, "coverart", None)
+            art_url = (
+                str(cover).strip()
+                if cover and str(cover).startswith(("http://", "https://"))
+                else None
+            )
             return Track(
-                title=result.title,
-                artist=result.artist,
-                album=result.album,
-                art_url=result.art_url,
+                title=title,
+                artist=artist,
+                album="",
+                art_url=art_url,
                 source="Detected",
                 is_playing=True,
                 is_live=True,
@@ -214,10 +147,7 @@ def recognize_once(
             )
     except subprocess.CalledProcessError as exc:
         raise ListenError(f"arecord failed with exit code {exc.returncode}") from exc
-    except requests.HTTPError as exc:
-        code = exc.response.status_code if exc.response is not None else "error"
-        raise ListenError(f"AudD HTTP {code}") from exc
-    except (OSError, subprocess.SubprocessError, requests.RequestException) as exc:
+    except Exception as exc:
         raise ListenError(f"listen recognition failed: {type(exc).__name__}") from exc
 
 
