@@ -9,7 +9,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
-from .config import DEFAULT_INSTALLATION_ID, is_loopback_bind
+from .config import (
+    DEFAULT_INSTALLATION_ID,
+    LISTEN_INTERVAL_RANGE,
+    LISTEN_SECONDS_RANGE,
+    is_loopback_bind,
+)
 from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
@@ -156,7 +161,14 @@ document.getElementById('search').onclick = search;
 document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 document.getElementById('clear').onclick = async () => { await fetch(withToken('/api/clear'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
 document.getElementById('copy-clear').onclick = async () => { await copyText(nfcClearUrl(), 'Clear URL'); };
-document.getElementById('listen-start').onclick = async () => { await fetch(withToken('/api/listen/start'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
+document.getElementById('listen-start').onclick = async () => {
+  const r = await fetch(withToken('/api/listen/start'), {method:'POST', headers:{'X-Vinyl-Token':token}});
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({}));
+    alert(data.error || ('Could not start listening: HTTP ' + r.status));
+  }
+  refreshStatus();
+};
 document.getElementById('listen-stop').onclick = async () => { await fetch(withToken('/api/listen/stop'), {method:'POST', headers:{'X-Vinyl-Token':token}}); refreshStatus(); };
 document.getElementById('copy-listen-start').onclick = async () => { await copyText(nfcListenStartUrl(), 'Listen Start URL'); };
 document.getElementById('copy-listen-stop').onclick = async () => { await copyText(nfcListenStopUrl(), 'Listen Stop URL'); };
@@ -207,7 +219,9 @@ SETTINGS_HTML = """<!doctype html>
   label.reveal { display:flex; align-items:center; gap:8px; margin-top:14px; }
   label.reveal input { width:auto; }
   input, select { width:100%; box-sizing:border-box; font-size:16px; padding:10px; border-radius:8px; border:1px solid #444; background:#111; color:#eee; }
+  .row { display:flex; gap:8px; margin-top:8px; }
   button { font-size:16px; padding:10px 16px; border-radius:8px; border:0; background:#2bd9c3; color:#111; font-weight:700; margin-top:12px; }
+  button.secondary { background:#444; color:#eee; }
   .hint { color:#888; font-size:12px; margin-top:4px; }
   #msg { margin:10px 0; color:#8fe3a2; white-space:pre-wrap; }
   #msg.error { color:#ff9b9b; }
@@ -486,7 +500,10 @@ class VinylWebServer:
                         payload[key] = ""
                         payload[f"{key}_set"] = bool(current.get(key))
                     else:
-                        payload[key] = current.get(key, "")
+                        val = current.get(key, "")
+                        if key == "LISTEN_ENABLED" and not val:
+                            val = "0"
+                        payload[key] = val
                 return payload
 
             def _validate_settings(self, body: dict) -> tuple[dict[str, str] | None, str | None, bool]:
@@ -536,14 +553,14 @@ class VinylWebServer:
                     listen_seconds = int(values["LISTEN_SECONDS"])
                 except ValueError:
                     return None, "LISTEN_SECONDS must be a number", False
-                if not 5 <= listen_seconds <= 20:
-                    return None, "LISTEN_SECONDS must be between 5 and 20", False
+                if not LISTEN_SECONDS_RANGE[0] <= listen_seconds <= LISTEN_SECONDS_RANGE[1]:
+                    return None, f"LISTEN_SECONDS must be between {LISTEN_SECONDS_RANGE[0]} and {LISTEN_SECONDS_RANGE[1]}", False
                 try:
                     listen_interval = int(values["LISTEN_INTERVAL_SECONDS"])
                 except ValueError:
                     return None, "LISTEN_INTERVAL_SECONDS must be a number", False
-                if not 5 <= listen_interval <= 120:
-                    return None, "LISTEN_INTERVAL_SECONDS must be between 5 and 120", False
+                if not LISTEN_INTERVAL_RANGE[0] <= listen_interval <= LISTEN_INTERVAL_RANGE[1]:
+                    return None, f"LISTEN_INTERVAL_SECONDS must be between {LISTEN_INTERVAL_RANGE[0]} and {LISTEN_INTERVAL_RANGE[1]}", False
                 return values, None, values["CLOCK_STYLE"] != current.get("CLOCK_STYLE", "")
 
             def _handle_settings_get(self, query: dict[str, list[str]]) -> None:

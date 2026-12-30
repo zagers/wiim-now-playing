@@ -12,7 +12,7 @@ The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
 animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
 not need a Spotify login or any cloud music account. An optional local web UI lets you show
 a record from your Discogs collection (with NFC tag support), edit settings, and arm a
-microphone listen mode that identifies tracks with AcoustID.
+microphone listen mode that identifies tracks with AudD.
 
 ## Requirements
 
@@ -116,7 +116,7 @@ slow source builds on low-RAM armv7l devices:
 sudo apt update
 sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
 # Optional, only for microphone listen mode:
-sudo apt install -y alsa-utils libchromaprint-tools
+sudo apt install -y alsa-utils
 git clone https://github.com/zagers/album-art.git ~/wiimart
 cd ~/wiimart
 python3 -m venv --system-site-packages .venv
@@ -309,6 +309,39 @@ arecord -l          # list capture devices; note the card/device numbers
 `arecord` captures audio directly from your microphone or HAT. Set `LISTEN_DEVICE` to the ALSA
 device shown by `arecord -l`, for example `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
 
+#### ReSpeaker 2-Mics Pi HAT V2.0 Setup
+
+The ReSpeaker 2-Mics Pi HAT V2.0 uses a Texas Instruments TLV320AIC3104 codec at I2C address `0x18`,
+supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
+
+1. **Install device-tree overlay**:
+   ```sh
+   sudo apt install -y device-tree-compiler
+   curl -sLO https://raw.githubusercontent.com/Seeed-Studio/seeed-linux-dtoverlays/master/overlays/rpi/respeaker-2mic-v2_0-overlay.dts
+   dtc -@ -I dts -O dtb -o respeaker-2mic-v2_0.dtbo respeaker-2mic-v2_0-overlay.dts
+   sudo cp respeaker-2mic-v2_0.dtbo /boot/firmware/overlays/
+   echo "dtoverlay=respeaker-2mic-v2_0" | sudo tee -a /boot/firmware/config.txt
+   sudo reboot
+   ```
+2. **Tune ALSA capture gain & filters**:
+   ```sh
+   # Set ADC High-Pass Filter to eliminate DC bias and 60Hz hum
+   amixer -c seeed2micvoicec cset numid=36 1
+   # Set PGA capture volume to 95 (~47.5 dB)
+   amixer -c seeed2micvoicec cset numid=34 95
+   amixer -c seeed2micvoicec cset numid=35 on
+   sudo alsactl store
+   ```
+3. **Persist 2.5V MICBIAS on boot**:
+   ```sh
+   sudo mkdir -p /etc/systemd/system/wiimart.service.d
+   sudo tee /etc/systemd/system/wiimart.service.d/micbias.conf << 'EOF'
+   [Service]
+   ExecStartPre=/usr/sbin/i2cset -y -f 1 0x18 25 0x86
+   EOF
+   sudo systemctl daemon-reload
+   ```
+
 ### 2. AudD API Token
 
 `AUDD_API_KEY` defaults to `test`, which works out of the box for testing with AudD's public test tier.
@@ -348,8 +381,7 @@ copy helpers for these URLs. Start clears the manual vinyl selection, arms the s
 a “Listening…” card until a confident match arrives; repeated ~10-second samples catch each
 song on the album. Stop disarms the session, clears the detected track, and falls straight back
 to WiiM/clock. Transient recognition errors keep the last detected song (or “Listening…”) and
-never flash an unconfirmed match. Audio samples and fingerprints are temporary and deleted after
-each lookup; no audio, fingerprint, or key is logged.
+never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or key is logged.
 
 ## Tests
 

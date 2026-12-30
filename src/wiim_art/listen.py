@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import subprocess
 import tempfile
@@ -61,7 +60,6 @@ class RecognitionResult:
     title: str
     artist: str
     album: str
-    recording_id: str | None = None
     art_url: str | None = None
 
 
@@ -176,9 +174,7 @@ def recognize_once(
                 is_live=True,
                 position=0,
                 duration=0,
-                track_id=(
-                    f"mbid:{result.recording_id}" if result.recording_id else None
-                ),
+                track_id=None,
             )
     except (OSError, subprocess.SubprocessError, requests.RequestException) as exc:
         raise ListenError(f"listen recognition failed: {type(exc).__name__}") from exc

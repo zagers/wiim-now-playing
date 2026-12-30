@@ -56,7 +56,7 @@ def _webp_animated(frames: list[Image.Image], durations: list[int]) -> bytes:
         return _png(Image.new("RGB", (WIDTH, HEIGHT), BG))
     if len(frames) == 1:
         buf = BytesIO()
-        frames[0].save(buf, format="WEBP")
+        frames[0].save(buf, format="WEBP", lossless=True)
         return buf.getvalue()
 
     buf = BytesIO()
