@@ -345,6 +345,15 @@ def _settings_html(token: str | None) -> str:
     return SETTINGS_HTML.replace('href="/"', f'href="{_token_href("/", token)}"')
 
 
+class _QuietHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        import sys
+        exc_type = sys.exc_info()[0]
+        if exc_type in (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            return
+        super().handle_error(request, client_address)
+
+
 class VinylWebServer:
     def __init__(
         self,
@@ -368,7 +377,7 @@ class VinylWebServer:
         self._on_clock_style = on_clock_style
         self.listen = listen
         self._listen_enabled = listen_enabled
-        self._server = ThreadingHTTPServer((bind, port), self._make_handler())
+        self._server = _QuietHTTPServer((bind, port), self._make_handler())
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     @property

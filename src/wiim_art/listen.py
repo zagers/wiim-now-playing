@@ -119,7 +119,7 @@ def recognize_once(
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
                 return None
-            shazam = client or Shazam()
+            shazam = client or Shazam(scan_windows=1)
             try:
                 match = shazam.recognize(str(wav_path))
             except NoMatch:
