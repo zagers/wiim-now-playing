@@ -118,7 +118,7 @@ def test_web_play_clear_and_status_endpoints():
 def test_web_play_and_clear_disable_active_listen_mode():
     from wiim_art.listen import ListenConfig, ListenSession
     vinyl = VinylOverride()
-    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     server = VinylWebServer(
         vinyl, FakeDiscogs(), bind="127.0.0.1", port=0, token="secret",
         listen=session, listen_enabled=True,
@@ -384,7 +384,6 @@ def _valid_settings() -> dict:
         "VINYL_PORT": "8787",
         "VINYL_TOKEN": "vinyl",
         "LISTEN_ENABLED": "0",
-        "AUDD_API_KEY": "test",
         "LISTEN_DEVICE": "default",
         "LISTEN_SECONDS": "10",
         "LISTEN_INTERVAL_SECONDS": "20",
@@ -661,7 +660,7 @@ def test_web_settings_has_reveal_toggle(tmp_path: Path):
     try:
         status, _, data = _request(server.port, "GET", "/settings?t=secret")
         assert status == 200
-        assert data.count(b'data-secret="1"') == 4
+        assert data.count(b'data-secret="1"') == 3
         assert b'id="reveal"' in data
         assert b'type="checkbox"' in data
     finally:

@@ -12,7 +12,7 @@ The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
 animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
 not need a Spotify login or any cloud music account. An optional local web UI lets you show
 a record from your Discogs collection (with NFC tag support), edit settings, and arm a
-microphone listen mode that identifies tracks with AudD.
+microphone listen mode that identifies tracks using Shazam.
 
 ## Requirements
 
@@ -114,7 +114,7 @@ slow source builds on low-RAM armv7l devices:
 
 ```sh
 sudo apt update
-sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
+sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7 libopenblas0
 # Optional, only for microphone listen mode:
 sudo apt install -y alsa-utils
 git clone https://github.com/zagers/album-art.git ~/wiimart
@@ -342,16 +342,12 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    sudo systemctl daemon-reload
    ```
 
-### 2. AudD API Token
+### 2. Configure `.env`
 
-`AUDD_API_KEY` defaults to `test`, which works out of the box for testing with AudD's public test tier.
-For daily listening, you can obtain a free API token with 300 monthly requests at <https://audd.io>.
-
-### 3. Configure `.env`
+Listen mode is powered by Shazam and requires **no API keys, no accounts, and no subscriptions**.
 
 ```env
 LISTEN_ENABLED=1
-AUDD_API_KEY=test
 LISTEN_DEVICE=default
 LISTEN_SECONDS=10
 LISTEN_INTERVAL_SECONDS=20
@@ -359,7 +355,6 @@ VINYL_PORT=8787
 VINYL_TOKEN=choose-a-random-shared-secret
 ```
 
-- `AUDD_API_KEY` defaults to `test` if unset.
 - `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
 - `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
   gap between samples (5–120, default 20), so one full recognition cycle takes their sum
@@ -371,7 +366,7 @@ Keep `.env` mode `0600` and private. Restart `wiimart` after changing these valu
 `LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
 always work so an armed session can be disarmed.
 
-### 4. NFC tags / UI
+### 3. NFC tags / UI
 
 With `VINYL_PORT` and `VINYL_TOKEN` set, two more URLs are available:
 

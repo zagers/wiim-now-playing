@@ -390,7 +390,7 @@ def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
 
 def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
     from wiim_art.listen import ListenConfig, ListenSession
-    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     session.enable()
     try:
         tidbyt = FakeTidbyt()
@@ -644,7 +644,6 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         discogs_token=None,
         discogs_username=None,
         listen_enabled=True,
-        audd_api_key="my-audd-key",
         listen_device="plughw:1,0",
         listen_seconds=8,
         listen_interval_seconds=30,
@@ -676,7 +675,6 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
     assert isinstance(listen_session, ListenSession)
     assert web.kwargs["listen_enabled"] is True
     assert listen_session._config == ListenConfig(
-        api_key="my-audd-key",
         device="plughw:1,0",
         seconds=8,
         interval_seconds=30,
