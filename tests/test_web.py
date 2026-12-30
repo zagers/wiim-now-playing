@@ -280,6 +280,41 @@ def test_web_listen_start_disabled_but_stop_always_works(caplog):
         server.stop()
 
 
+def test_quiet_http_server_suppresses_disconnect_errors(monkeypatch):
+    from wiim_art.web import _QuietHTTPServer
+
+    server = _QuietHTTPServer(("127.0.0.1", 0), lambda *args: None)
+    try:
+        calls = []
+        monkeypatch.setattr(
+            "http.server.ThreadingHTTPServer.handle_error",
+            lambda self, req, addr: calls.append((req, addr)),
+        )
+
+        # ConnectionResetError should be suppressed silently
+        try:
+            raise ConnectionResetError("client reset")
+        except ConnectionResetError:
+            server.handle_error(None, ("127.0.0.1", 12345))
+        assert calls == []
+
+        # BrokenPipeError should be suppressed silently
+        try:
+            raise BrokenPipeError("pipe broken")
+        except BrokenPipeError:
+            server.handle_error(None, ("127.0.0.1", 12345))
+        assert calls == []
+
+        # Unexpected exceptions should be forwarded to the base handler
+        try:
+            raise ValueError("unexpected error")
+        except ValueError:
+            server.handle_error("fake_req", ("127.0.0.1", 12345))
+        assert calls == [("fake_req", ("127.0.0.1", 12345))]
+    finally:
+        server.server_close()
+
+
 def test_web_status_includes_listen_state():
     detected = Track("Song", "Artist", "Album", None, "Detected", True, True, 0, 0, "mbid:1")
     listen = FakeListen(

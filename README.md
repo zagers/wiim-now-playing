@@ -109,19 +109,19 @@ as a `systemd` service. Requires Python 3.11+.
 > An always-on host avoids the clock lag that can happen when a sleeping Mac misses
 > minute updates.
 
-Install dependencies. On Debian/Raspberry Pi OS, using the system Pillow package avoids
-slow source builds on low-RAM armv7l devices:
+Install dependencies. On Debian/Raspberry Pi OS, using system packages for Pillow and NumPy
+avoids slow source builds on low-RAM armv7l devices:
 
 ```sh
 sudo apt update
-sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7 libopenblas0
+sudo apt install -y python3-pip python3-venv python3-pil python3-numpy fonts-dejavu-core libopenjp2-7 libopenblas0
 # Optional, only for microphone listen mode:
 sudo apt install -y alsa-utils
 git clone https://github.com/zagers/album-art.git ~/wiimart
 cd ~/wiimart
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install --upgrade pip
-.venv/bin/pip install requests
+.venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
 ```
 
@@ -171,6 +171,7 @@ After updating code:
 ```sh
 cd ~/wiimart
 git pull
+.venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
 sudo systemctl restart wiimart
 ```
@@ -286,7 +287,7 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `AUDD_API_KEY`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
@@ -296,7 +297,7 @@ use this page to repair the configuration. Search and play stay disabled until D
 ## Listen mode (microphone)
 
 Tap an NFC tag to arm a listening session; the bridge samples the microphone every so often,
-identifies each song with AudD, and pushes a TidByt card with album art for it. This is meant for a record
+identifies each song with Shazam, and pushes a TidByt card with album art for it. This is meant for a record
 player: leave one tag near the turntable to start, and one to stop. There is **no always-on
 detection** — the microphone is only used while a session is armed.
 
@@ -328,8 +329,8 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    ```sh
    # Set ADC High-Pass Filter to eliminate DC bias and 60Hz hum
    amixer -c seeed2micvoicec cset numid=36 1
-   # Set PGA capture volume to 95 (~47.5 dB)
-   amixer -c seeed2micvoicec cset numid=34 95
+   # Set PGA capture volume to 92 (non-clipping, ~46 dB)
+   amixer -c seeed2micvoicec cset numid=34 92
    amixer -c seeed2micvoicec cset numid=35 on
    sudo alsactl store
    ```
@@ -379,7 +380,7 @@ copy helpers for these URLs. Start clears the manual vinyl selection, arms the s
 a “Listening…” card until a confident match arrives; repeated ~10-second samples catch each
 song on the album. Stop disarms the session, clears the detected track, and falls straight back
 to WiiM/clock. Transient recognition errors keep the last detected song (or “Listening…”) and
-never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or key is logged.
+never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or fingerprints are logged.
 
 ## Tests
 

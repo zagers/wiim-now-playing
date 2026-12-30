@@ -32,7 +32,12 @@ _SHAZAMLITE_BAND_FIX = "elif 3500 < frequency_hz <= 5500:"
 def _patch_shazamlite_high_band() -> None:
     """Restore shazamlite's discarded 3500-5500 Hz peak band."""
 
-    method = _shazamlite_signature.SignatureGenerator.do_peak_recognition
+    sig_gen = getattr(_shazamlite_signature, "SignatureGenerator", None)
+    if sig_gen is None:
+        return
+    method = getattr(sig_gen, "do_peak_recognition", None)
+    if method is None:
+        return
     try:
         source = inspect.getsource(method)
     except (OSError, TypeError):
@@ -40,16 +45,16 @@ def _patch_shazamlite_high_band() -> None:
     if _SHAZAMLITE_BAND_BUG not in source:
         return
     fixed_source = textwrap.dedent(source).replace(
-        _SHAZAMLITE_BAND_BUG, _SHAZAMLITE_BAND_FIX
+        _SHAZAMLITE_BAND_BUG, _SHAZAMLITE_BAND_FIX, 1
     )
-    namespace = dict(_shazamlite_signature.__dict__)
+    local_ns: dict[str, object] = {}
     exec(  # noqa: S102 - rewriting vendored library source to fix an upstream typo
-        compile(fixed_source, _shazamlite_signature.__file__ or "<shazamlite>", "exec"),
-        namespace,
+        compile(fixed_source, "<shazamlite-patched:do_peak_recognition>", "exec"),
+        _shazamlite_signature.__dict__,
+        local_ns,
     )
-    _shazamlite_signature.SignatureGenerator.do_peak_recognition = namespace[
-        "do_peak_recognition"
-    ]
+    if "do_peak_recognition" in local_ns:
+        sig_gen.do_peak_recognition = local_ns["do_peak_recognition"]
 
 
 _patch_shazamlite_high_band()
@@ -89,14 +94,6 @@ def listening_track() -> Track:
         duration=0,
         track_id=None,
     )
-
-
-@dataclass(frozen=True)
-class RecognitionResult:
-    title: str
-    artist: str
-    album: str
-    art_url: str | None = None
 
 
 def _capture(
@@ -204,16 +201,23 @@ def recognize_once(
                 LOG.info("Listen: incomplete recognition response in %.1fs", time.monotonic() - t0)
                 return None
             cover = getattr(match, "coverart", None)
+            raw_cover = str(cover or "").strip()
             art_url = (
-                str(cover).strip()
-                if cover and str(cover).startswith(("http://", "https://"))
+                raw_cover
+                if raw_cover.startswith(("http://", "https://"))
                 else None
             )
+            album_obj = getattr(match, "album", None)
+            album = (
+                str(getattr(album_obj, "title", None) or getattr(album_obj, "name", None) or "")
+                if album_obj is not None
+                else ""
+            ).strip()
             LOG.info("Listen matched: %s - %s (%.1fs)", title, artist, time.monotonic() - t0)
             return Track(
                 title=title,
                 artist=artist,
-                album="",
+                album=album,
                 art_url=art_url,
                 source="Detected",
                 is_playing=True,

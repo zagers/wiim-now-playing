@@ -5,6 +5,7 @@ import html
 import json
 import logging
 import math
+import sys
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -350,9 +351,8 @@ def _settings_html(token: str | None) -> str:
 
 class _QuietHTTPServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
-        import sys
-        exc_type = sys.exc_info()[0]
-        if exc_type in (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
             return
         super().handle_error(request, client_address)
 

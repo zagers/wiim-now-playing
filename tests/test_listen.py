@@ -1,11 +1,13 @@
+import os
 import subprocess
+import sys
 import threading
+import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import requests
 
+from wiim_art import listen as listen_module
 from wiim_art.listen import (
     ListenConfig,
     ListenError,
@@ -111,7 +113,7 @@ def test_listen_session_logs_sanitized_warning_on_failure(caplog):
     import logging
 
     def failing_recognizer(config, should_stop=None):
-        raise ListenError("AudD error 900: unauthorized")
+        raise ListenError("listen recognition failed: HTTPError")
 
     session = ListenSession(ListenConfig(), recognizer=failing_recognizer)
     session.enable()
@@ -119,17 +121,24 @@ def test_listen_session_logs_sanitized_warning_on_failure(caplog):
         session.listen_once()
 
     session.disable()
-    assert any("Listen recognition error" in r.message for r in caplog.records)
+    assert any("Listen recognition error: listen recognition failed: HTTPError" in r.message for r in caplog.records)
 
 
 
 
 
 class _FakeShazamMatch:
-    def __init__(self, title="Song", artist="Artist", coverart="https://example.com/cover.jpg"):
+    def __init__(
+        self,
+        title="Song",
+        artist="Artist",
+        coverart="https://example.com/cover.jpg",
+        album=None,
+    ):
         self.title = title
         self.artist = artist
         self.coverart = coverart
+        self.album = album
 
 
 class _FakeShazam:
@@ -161,6 +170,48 @@ class _FakeProc:
 
     def kill(self):
         pass
+
+
+def test_recognize_once_populates_album_metadata(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_match = _FakeShazamMatch(
+        title="River Man",
+        artist="Nick Drake",
+        album=types.SimpleNamespace(title="Five Leaves Left", name="Five Leaves Left"),
+    )
+    fake_shazam = _FakeShazam(match=fake_match)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+    assert track is not None
+    assert track.title == "River Man"
+    assert track.artist == "Nick Drake"
+    assert track.album == "Five Leaves Left"
+
+
+def test_recognize_once_handles_whitespace_in_coverart_url(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_match = _FakeShazamMatch(
+        title="Song",
+        artist="Artist",
+        coverart="  https://example.com/cover_with_spaces.jpg \n",
+    )
+    fake_shazam = _FakeShazam(match=fake_match)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+    assert track is not None
+    assert track.art_url == "https://example.com/cover_with_spaces.jpg"
 
 
 def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp_path):
@@ -287,6 +338,41 @@ def test_listen_session_logs_arm_and_disarm(caplog):
     messages = [r.message for r in caplog.records]
     assert any("Listen armed (device=default, seconds=10, interval=20s)" in m for m in messages)
     assert any("Listen disarmed" in m for m in messages)
+
+
+def test_shazamlite_high_band_patch_resilience_and_metadata(monkeypatch):
+    class DummySignature:
+        def do_peak_recognition(self):
+            frequency_hz = 4000
+            if frequency_hz < 100:
+                return 0
+            elif 5500 < frequency_hz <= 5500:
+                return 1
+            return 2
+
+    generator_type = type("SignatureGenerator", (), {"do_peak_recognition": DummySignature.do_peak_recognition})
+    fake_sig_module = type(
+        "FakeModule",
+        (),
+        {
+            "SignatureGenerator": generator_type,
+            "__dict__": {"SOME_CONST": 42},
+        },
+    )()
+    fake_sig_module.__dict__["SignatureGenerator"] = generator_type
+    monkeypatch.setattr(listen_module, "_shazamlite_signature", fake_sig_module)
+    listen_module._patch_shazamlite_high_band()
+    patched = fake_sig_module.SignatureGenerator.do_peak_recognition
+    assert patched.__code__.co_filename == "<shazamlite-patched:do_peak_recognition>"
+    assert patched.__globals__ is fake_sig_module.__dict__
+    assert patched(None) == 1
+
+
+def test_shazamlite_high_band_patch_noops_when_attribute_missing(monkeypatch):
+    fake_sig_module = type("FakeModule", (), {"SignatureGenerator": object()})()
+    monkeypatch.setattr(listen_module, "_shazamlite_signature", fake_sig_module)
+    # Must not raise AttributeError
+    listen_module._patch_shazamlite_high_band()
 
 
 def test_shazamlite_high_frequency_band_is_restored():
