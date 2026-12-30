@@ -115,6 +115,38 @@ def test_web_play_clear_and_status_endpoints():
         server.stop()
 
 
+def test_web_play_and_clear_disable_active_listen_mode():
+    from wiim_art.listen import ListenConfig, ListenSession
+    vinyl = VinylOverride()
+    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    server = VinylWebServer(
+        vinyl, FakeDiscogs(), bind="127.0.0.1", port=0, token="secret",
+        listen=session, listen_enabled=True,
+    )
+    server.start()
+    try:
+        port = server.port
+
+        # Arm listen mode
+        assert session.enable() is True
+        assert session.snapshot().enabled is True
+
+        # Playing a vinyl record should disable listen mode
+        status, _, _ = _request(port, "POST", "/api/play", {"release_id": 249504}, headers={"X-Vinyl-Token": "secret"})
+        assert status == 200
+        assert session.snapshot().enabled is False
+
+        # Re-arm and test /clear disables listen mode
+        assert session.enable() is True
+        assert session.snapshot().enabled is True
+        status, _, _ = _request(port, "POST", "/api/clear?t=secret")
+        assert status == 200
+        assert session.snapshot().enabled is False
+    finally:
+        server.stop()
+
+
+
 def test_web_responses_disable_caching_and_referrers():
     server = VinylWebServer(VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0, token="secret")
     server.start()

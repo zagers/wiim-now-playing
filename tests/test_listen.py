@@ -75,7 +75,7 @@ def test_listen_session_enable_and_disable_update_snapshot():
 def test_listen_session_rapid_enable_disable_cycles():
     active_runs = []
 
-    def mock_recognizer(config):
+    def mock_recognizer(config, should_stop=None):
         active_runs.append(1)
         return _track()
 
@@ -88,6 +88,23 @@ def test_listen_session_rapid_enable_disable_cycles():
     assert session.enable() is True
     assert session.snapshot().enabled is True
     session.disable()
+
+
+def test_listen_session_logs_sanitized_warning_on_failure(caplog):
+    import logging
+
+    def failing_recognizer(config, should_stop=None):
+        raise ListenError("AudD error 900: unauthorized")
+
+    session = ListenSession(ListenConfig(api_key="secret-abc"), recognizer=failing_recognizer)
+    session.enable()
+    with caplog.at_level(logging.WARNING, logger="wiim_art"):
+        session.listen_once()
+
+    session.disable()
+    assert any("Listen recognition error" in r.message for r in caplog.records)
+
+
 
 
 
@@ -259,9 +276,42 @@ def test_recognize_once_returns_none_for_no_match(monkeypatch):
     assert recognize_once(ListenConfig(api_key="key")) is None
 
 
+def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+    )
+    paths = []
+    post_called = []
+
+    def fake_run(args, **kwargs):
+        if args[0] == "arecord":
+            path = Path(args[-1])
+            path.write_bytes(b"RIFF")
+            paths.append(path)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {args}")
+
+    def fake_post(*a, **k):
+        post_called.append(True)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: _audd_payload())
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.run", fake_run)
+    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
+
+    track = recognize_once(
+        ListenConfig(api_key="key", device="plughw:1,0", seconds=8),
+        should_stop=lambda: True,
+    )
+
+    assert track is None
+    assert post_called == []
+    assert not paths[0].exists()
+
+
 def test_recognize_once_requires_api_key():
     with pytest.raises(ListenError, match="AUDD_API_KEY"):
         recognize_once(ListenConfig(api_key=""))
+
 
 
 

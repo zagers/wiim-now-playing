@@ -163,6 +163,8 @@ class Config:
 
         if vinyl_port and not is_loopback_bind(vinyl_bind) and not vinyl_token:
             raise ValueError("VINYL_TOKEN is required when VINYL_BIND is not loopback")
+        if listen_enabled and not vinyl_token:
+            raise ValueError("VINYL_TOKEN is required when LISTEN_ENABLED is on")
 
         return cls(
             wiim_host=values.get("WIIM_HOST") or DEFAULT_WIIM_HOST,

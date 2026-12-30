@@ -455,6 +455,8 @@ class VinylWebServer:
                 except DiscogsError as exc:
                     self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
                     return
+                if outer.listen is not None:
+                    outer.listen.disable()
                 outer.vinyl.set(track)
                 if outer._on_change:
                     try:
@@ -521,6 +523,8 @@ class VinylWebServer:
                 if port and not is_loopback_bind(bind) and not values["VINYL_TOKEN"]:
                     return None, "VINYL_TOKEN is required when VINYL_BIND is not loopback", False
                 values["LISTEN_ENABLED"] = values["LISTEN_ENABLED"] or "0"
+                if values["LISTEN_ENABLED"] == "1" and not values["VINYL_TOKEN"]:
+                    return None, "VINYL_TOKEN is required when LISTEN_ENABLED is on", False
                 values["LISTEN_DEVICE"] = values["LISTEN_DEVICE"] or "default"
                 values["LISTEN_SECONDS"] = values["LISTEN_SECONDS"] or "10"
                 values["LISTEN_INTERVAL_SECONDS"] = (
@@ -677,6 +681,8 @@ class VinylWebServer:
                 if not outer._authorized(self, query):
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                     return
+                if outer.listen is not None:
+                    outer.listen.disable()
                 outer.vinyl.clear()
                 if outer._on_change:
                     try:

@@ -216,9 +216,10 @@ class Bridge:
         else:
             cover = self._covers.get(cover_key(track)) if self._covers else None
 
+        is_listening_placeholder = track.source == "Listening" and not track.artist
         if cover is None:
-            self._cover_missing = True
-            if pending and self._last_image is not None:
+            self._cover_missing = not is_listening_placeholder
+            if pending and self._last_image is not None and not is_listening_placeholder:
                 since = self._pending_since if self._pending_since is not None else now
                 if now - since < DEBOUNCE_SECONDS:
                     return False

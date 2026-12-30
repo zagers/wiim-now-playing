@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from .wiim import Track
 
 AUDD_URL = "https://api.audd.io/"
 AUDD_TIMEOUT = 15.0
+LOG = logging.getLogger("wiim_art")
 
 
 class ListenError(RuntimeError):
@@ -137,7 +140,10 @@ def _capture(device: str, seconds: int, path: Path) -> None:
     )
 
 
-def recognize_once(config: ListenConfig) -> Track | None:
+def recognize_once(
+    config: ListenConfig,
+    should_stop: Callable[[], bool] | None = None,
+) -> Track | None:
     """Capture one sample, identify it, and return a detected track."""
 
     if not config.api_key:
@@ -146,6 +152,8 @@ def recognize_once(config: ListenConfig) -> Track | None:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path)
+            if should_stop is not None and should_stop():
+                return None
             with open(wav_path, "rb") as audio_file:
                 response = requests.post(
                     AUDD_URL,
@@ -246,8 +254,13 @@ class ListenSession:
         if not current.enabled:
             return
         try:
-            track = self._recognizer(self._config)
+            try:
+                track = self._recognizer(self._config, should_stop=self._stop.is_set)
+            except TypeError:
+                track = self._recognizer(self._config)
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
+            error_msg = str(exc).strip() or type(exc).__name__
+            LOG.warning("Listen recognition error: %s", error_msg)
             with self._lock:
                 if not self._state.enabled:
                     return
@@ -255,7 +268,7 @@ class ListenSession:
                     enabled=True,
                     status="error",
                     detected_track=self._state.detected_track,
-                    last_error=str(exc),
+                    last_error=error_msg,
                 )
             return
 

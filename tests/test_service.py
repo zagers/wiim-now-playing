@@ -388,6 +388,27 @@ def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
     assert called == []
 
 
+def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
+    from wiim_art.listen import ListenConfig, ListenSession, listening_track
+    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session.enable()
+
+    tidbyt = FakeTidbyt()
+    b = Bridge(
+        FakeWiim(None),
+        tidbyt,
+        CoverCache(),
+        renderer=lambda t, c, **k: b"frame",
+        listen=session,
+    )
+    # Set a previous image so debounce would take effect if cover was considered missing
+    b._last_image = b"previous_clock"
+    assert b.tick(now=10.0) is True
+    assert b._cover_missing is False
+    assert tidbyt.pushed == [b"frame"]
+
+
+
 
 def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
     monkeypatch.setattr(Config, "load", staticmethod(_config))

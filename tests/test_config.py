@@ -81,6 +81,20 @@ def test_config_allows_loopback_without_vinyl_token(tmp_path: Path):
     assert config.vinyl_token is None
 
 
+def test_config_requires_vinyl_token_when_listen_enabled(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TIDBYT_DEVICE_ID=test-device\n"
+        "TIDBYT_API_TOKEN=test-token\n"
+        "VINYL_BIND=127.0.0.1\n"
+        "VINYL_PORT=8787\n"
+        "LISTEN_ENABLED=1\n"
+    )
+    with pytest.raises(ValueError, match="VINYL_TOKEN is required when LISTEN_ENABLED is on"):
+        Config.load(env)
+
+
+
 def test_config_allows_ipv4_loopback_range_without_vinyl_token(tmp_path: Path):
     env = tmp_path / ".env"
     env.write_text(
@@ -207,6 +221,7 @@ def test_config_loads_listen_defaults_and_values(tmp_path: Path):
 
     env.write_text(
         base
+        + "VINYL_TOKEN=token\n"
         + "LISTEN_ENABLED=1\n"
         + "AUDD_API_KEY=custom-key\n"
         + "LISTEN_DEVICE=plughw:1,0\n"
