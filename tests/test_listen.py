@@ -1,19 +1,19 @@
+import os
 import subprocess
+import sys
 import threading
+import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import requests
 
+from wiim_art import listen as listen_module
 from wiim_art.listen import (
     ListenConfig,
     ListenError,
     ListenSession,
     ListenState,
-    RecognitionResult,
     listening_track,
-    parse_audd,
     recognize_once,
 )
 
@@ -52,7 +52,7 @@ def test_listen_state_defaults_to_idle():
 
 
 def test_listen_session_enable_and_disable_update_snapshot():
-    session = ListenSession(ListenConfig(api_key="key"), recognizer=lambda config: None)
+    session = ListenSession(ListenConfig(), recognizer=lambda config: None)
     session._state = ListenState(enabled=True, status="matched", detected_track=_track())
 
     assert session.disable() is True
@@ -86,7 +86,7 @@ def test_listen_session_stale_generation_aborts_and_does_not_mutate_state():
             return _track("Old Song")
         return _track("New Song")
 
-    session = ListenSession(ListenConfig(api_key="key", interval_seconds=1), recognizer=mock_recognizer)
+    session = ListenSession(ListenConfig(interval_seconds=1), recognizer=mock_recognizer)
     assert session.enable() is True
     # Wait until worker starts recognition
     assert in_flight_barrier.wait(timeout=2.0) is True
@@ -113,96 +113,45 @@ def test_listen_session_logs_sanitized_warning_on_failure(caplog):
     import logging
 
     def failing_recognizer(config, should_stop=None):
-        raise ListenError("AudD error 900: unauthorized")
+        raise ListenError("listen recognition failed: HTTPError")
 
-    session = ListenSession(ListenConfig(api_key="secret-abc"), recognizer=failing_recognizer)
+    session = ListenSession(ListenConfig(), recognizer=failing_recognizer)
     session.enable()
     with caplog.at_level(logging.WARNING, logger="wiim_art"):
         session.listen_once()
 
     session.disable()
-    assert any("Listen recognition error" in r.message for r in caplog.records)
+    assert any("Listen recognition error: listen recognition failed: HTTPError" in r.message for r in caplog.records)
 
 
 
 
 
-def test_parse_audd_accepts_valid_result_with_spotify_art():
-    payload = {
-        "status": "success",
-        "result": {
-            "title": "Over the Hills and Far Away",
-            "artist": "Led Zeppelin",
-            "album": "Houses of the Holy",
-            "spotify": {
-                "album": {
-                    "images": [{"url": "https://i.scdn.co/image/art640"}]
-                }
-            },
-        },
-    }
-    assert parse_audd(payload) == RecognitionResult(
-        title="Over the Hills and Far Away",
-        artist="Led Zeppelin",
-        album="Houses of the Holy",
-        art_url="https://i.scdn.co/image/art640",
-    )
-
-
-def test_parse_audd_extracts_apple_music_artwork_when_spotify_missing():
-    payload = {
-        "status": "success",
-        "result": {
-            "title": "Song",
-            "artist": "Artist",
-            "album": "Album",
-            "apple_music": {
-                "artwork": {
-                    "url": "https://is1-ssl.mzstatic.com/image/{w}x{h}bb.jpg"
-                }
-            },
-        },
-    }
-    assert parse_audd(payload) == RecognitionResult(
+class _FakeShazamMatch:
+    def __init__(
+        self,
         title="Song",
         artist="Artist",
-        album="Album",
-        art_url="https://is1-ssl.mzstatic.com/image/600x600bb.jpg",
-    )
+        coverart="https://example.com/cover.jpg",
+        album=None,
+    ):
+        self.title = title
+        self.artist = artist
+        self.coverart = coverart
+        self.album = album
 
 
-def test_parse_audd_returns_none_for_no_match():
-    assert parse_audd({"status": "success", "result": None}) is None
-    assert parse_audd({}) is None
-    assert parse_audd(None) is None
-    assert parse_audd({"status": "success", "result": {"title": ""}}) is None
+class _FakeShazam:
+    def __init__(self, match=None, exc=None):
+        self._match = match
+        self._exc = exc
+        self.calls = []
 
-
-def test_parse_audd_raises_listen_error_on_api_error():
-    payload = {
-        "status": "error",
-        "error": {"error_code": 900, "error_message": "User with the API key secret-abc does not exist\nINJECTED"},
-    }
-    with pytest.raises(ListenError, match="AudD error 900: User with the API key \\[REDACTED\\] does not exist INJECTED"):
-        parse_audd(payload, api_key="secret-abc")
-
-
-
-
-def _audd_payload():
-    return {
-        "status": "success",
-        "result": {
-            "title": "Song",
-            "artist": "Artist",
-            "album": "Album",
-            "spotify": {
-                "album": {
-                    "images": [{"url": "https://i.scdn.co/image/art640"}]
-                }
-            },
-        },
-    }
+    def recognize(self, path):
+        self.calls.append(str(path))
+        if self._exc:
+            raise self._exc
+        return self._match
 
 
 class _FakeProc:
@@ -223,6 +172,48 @@ class _FakeProc:
         pass
 
 
+def test_recognize_once_populates_album_metadata(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_match = _FakeShazamMatch(
+        title="River Man",
+        artist="Nick Drake",
+        album=types.SimpleNamespace(title="Five Leaves Left", name="Five Leaves Left"),
+    )
+    fake_shazam = _FakeShazam(match=fake_match)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+    assert track is not None
+    assert track.title == "River Man"
+    assert track.artist == "Nick Drake"
+    assert track.album == "Five Leaves Left"
+
+
+def test_recognize_once_handles_whitespace_in_coverart_url(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_match = _FakeShazamMatch(
+        title="Song",
+        artist="Artist",
+        coverart="  https://example.com/cover_with_spaces.jpg \n",
+    )
+    fake_shazam = _FakeShazam(match=fake_match)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+    assert track is not None
+    assert track.art_url == "https://example.com/cover_with_spaces.jpg"
+
+
 def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
@@ -239,34 +230,23 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp
             return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
-    request_calls = []
-
-    def fake_post(url, data=None, files=None, timeout=None, headers=None):
-        request_calls.append((url, dict(data or {}), timeout))
-        return SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: _audd_payload(),
-        )
-
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
+    fake_shazam = _FakeShazam(match=_FakeShazamMatch("Gallows Pole", "Led Zeppelin", "https://is1-ssl.mzstatic.com/cover.jpg"))
 
     track = recognize_once(
-        ListenConfig(api_key="my-key", device="plughw:1,0", seconds=8)
+        ListenConfig(device="plughw:1,0", seconds=8),
+        client=fake_shazam,
     )
 
     assert track is not None
-    assert track.title == "Song"
-    assert track.artist == "Artist"
-    assert track.album == "Album"
-    assert track.art_url == "https://i.scdn.co/image/art640"
+    assert track.title == "Gallows Pole"
+    assert track.artist == "Led Zeppelin"
+    assert track.art_url == "https://is1-ssl.mzstatic.com/cover.jpg"
     assert track.source == "Detected"
     assert track.is_playing is True
     assert calls[0][:5] == ["arecord", "-q", "-D", "plughw:1,0", "-d"]
     assert calls[0][-3:] == ["-t", "wav", str(paths[0])]
-    assert request_calls[0][0] == "https://api.audd.io/"
-    assert request_calls[0][1]["api_token"] == "my-key"
-    assert "apple_music" in request_calls[0][1]["return"]
+    assert fake_shazam.calls == [str(paths[0])]
     assert not paths[0].exists()
 
 
@@ -284,17 +264,161 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
             return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
-    def fake_post(*a, **k):
-        raise requests.RequestException("network down")
-
+    fake_shazam = _FakeShazam(exc=RuntimeError("network error"))
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
-    with pytest.raises(ListenError, match="network down|RequestException"):
-        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
+    with pytest.raises(ListenError, match="network error|RuntimeError"):
+        recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
 
     assert len(paths) == 1
     assert not paths[0].exists()
+
+
+def _sample_wav_bytes() -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        samples = [int(10000 * math.sin(i / 20)) for i in range(1600)]
+        wav.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buf.getvalue()
+
+
+def test_recognize_once_logs_capture_levels_and_match(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    wav_bytes = _sample_wav_bytes()
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(wav_bytes)
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_shazam = _FakeShazam(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
+
+    with caplog.at_level("INFO", logger="wiim_art"):
+        track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+
+    assert track is not None and track.title == "Heartbreaker"
+    messages = [r.message for r in caplog.records]
+    assert any("Listen: captured 8s (peak=" in m and "rms=" in m for m in messages)
+    assert any("Listen matched: Heartbreaker - Led Zeppelin" in m for m in messages)
+    assert not any("secret" in m.lower() for m in messages)
+
+
+def test_recognize_once_logs_no_match(monkeypatch, tmp_path, caplog):
+    from shazamlite import NoMatch
+
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(_sample_wav_bytes())
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_shazam = _FakeShazam(exc=NoMatch("no match"))
+
+    with caplog.at_level("INFO", logger="wiim_art"):
+        assert recognize_once(ListenConfig(), client=fake_shazam) is None
+
+    assert any("Listen: no match in" in r.message for r in caplog.records)
+
+
+def test_listen_session_logs_arm_and_disarm(caplog):
+    session = ListenSession(ListenConfig(), recognizer=lambda config: None)
+    with caplog.at_level("INFO", logger="wiim_art"):
+        assert session.enable() is True
+        assert session.disable() is True
+
+    messages = [r.message for r in caplog.records]
+    assert any("Listen armed (device=default, seconds=10, interval=20s)" in m for m in messages)
+    assert any("Listen disarmed" in m for m in messages)
+
+
+def test_shazamlite_high_band_patch_resilience_and_metadata(monkeypatch):
+    class DummySignature:
+        def do_peak_recognition(self):
+            frequency_hz = 4000
+            if frequency_hz < 100:
+                return 0
+            elif 5500 < frequency_hz <= 5500:
+                return 1
+            return 2
+
+    generator_type = type("SignatureGenerator", (), {"do_peak_recognition": DummySignature.do_peak_recognition})
+    fake_sig_module = type(
+        "FakeModule",
+        (),
+        {
+            "SignatureGenerator": generator_type,
+            "__dict__": {"SOME_CONST": 42},
+        },
+    )()
+    fake_sig_module.__dict__["SignatureGenerator"] = generator_type
+    monkeypatch.setattr(listen_module, "_shazamlite_signature", fake_sig_module)
+    listen_module._patch_shazamlite_high_band()
+    patched = fake_sig_module.SignatureGenerator.do_peak_recognition
+    assert patched.__code__.co_filename == "<shazamlite-patched:do_peak_recognition>"
+    assert patched.__globals__ is fake_sig_module.__dict__
+    assert patched(None) == 1
+
+
+def test_shazamlite_high_band_patch_noops_when_attribute_missing(monkeypatch):
+    fake_sig_module = type("FakeModule", (), {"SignatureGenerator": object()})()
+    monkeypatch.setattr(listen_module, "_shazamlite_signature", fake_sig_module)
+    # Must not raise AttributeError
+    listen_module._patch_shazamlite_high_band()
+
+
+def test_shazamlite_high_frequency_band_is_restored():
+    """Regression test for shazamlite's impossible `5500 < hz <= 5500` band."""
+
+    import numpy as np
+    from shazamlite.audio import pcm_to_sig_input
+    from shazamlite.signature import FrequencyBand, SignatureGenerator
+
+    rng = np.random.default_rng(42)
+    sample_rate = 16000
+    noise = rng.normal(0, 0.25, sample_rate * 6).astype(np.float32)
+    sig_input = pcm_to_sig_input(noise, sample_rate)
+
+    generator = SignatureGenerator(sample_rate_hz=sample_rate)
+    generator.feed_input(sig_input)
+    signature = generator.get_next_signature()
+
+    assert signature is not None
+    assert len(signature.frequency_band_to_sound_peaks[FrequencyBand.hz_3500_5500]) > 0
+
+
+def test_recognize_once_uses_app_style_twelve_second_signature(monkeypatch, tmp_path):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(b"RIFF")
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+
+    created = []
+
+    class _CapturingShazam(_FakeShazam):
+        def __init__(self, **kwargs):
+            super().__init__(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
+            created.append(kwargs)
+
+    monkeypatch.setattr("wiim_art.listen.Shazam", _CapturingShazam)
+
+    track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
+    assert track is not None
+    assert track.title == "Heartbreaker"
+    assert created == [
+        {"endpoint": "discovery", "max_time_seconds": 12.0, "scan_windows": 1}
+    ]
 
 
 def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
@@ -307,45 +431,21 @@ def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
 
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
     with pytest.raises(ListenError, match="exit code 1"):
-        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
-
-
-def test_recognize_once_reports_http_status_code(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
-    )
-
-    def fake_popen(args, **kwargs):
-        Path(args[-1]).write_bytes(b"RIFF")
-        return _FakeProc(args, 0)
-
-    def fake_post(*a, **k):
-        resp = requests.Response()
-        resp.status_code = 502
-        raise requests.HTTPError("Bad Gateway", response=resp)
-
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
-
-    with pytest.raises(ListenError, match="HTTP 502"):
-        recognize_once(ListenConfig(api_key="key", device="plughw:1,0", seconds=8))
+        recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
 
 
 def test_recognize_once_returns_none_for_no_match(monkeypatch):
+    from shazamlite import NoMatch
+
     def fake_popen(args, **kwargs):
         if args[0] == "arecord":
             Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    monkeypatch.setattr(
-        "wiim_art.listen.requests.post",
-        lambda *a, **k: SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: {"status": "success", "result": None},
-        ),
-    )
-    assert recognize_once(ListenConfig(api_key="key")) is None
+    fake_shazam = _FakeShazam(exc=NoMatch("no match"))
+    assert recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam) is None
+
 
 
 def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
@@ -353,7 +453,6 @@ def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
         "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
     paths = []
-    post_called = []
 
     def fake_popen(args, **kwargs):
         if args[0] == "arecord":
@@ -363,27 +462,19 @@ def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
             return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
-    def fake_post(*a, **k):
-        post_called.append(True)
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: _audd_payload())
-
+    fake_shazam = _FakeShazam(match=_FakeShazamMatch())
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    monkeypatch.setattr("wiim_art.listen.requests.post", fake_post)
 
     track = recognize_once(
-        ListenConfig(api_key="key", device="plughw:1,0", seconds=8),
+        ListenConfig(device="plughw:1,0", seconds=8),
         should_stop=lambda: True,
+        client=fake_shazam,
     )
 
     assert track is None
-    assert post_called == []
+    assert fake_shazam.calls == []
     assert not paths[0].exists()
 
-
-
-def test_recognize_once_requires_api_key():
-    with pytest.raises(ListenError, match="AUDD_API_KEY"):
-        recognize_once(ListenConfig(api_key=""))
 
 
 
@@ -401,7 +492,7 @@ class _FakeRecognizer:
 
 def _armed_session(recognizer, on_change=None):
     session = ListenSession(
-        ListenConfig(api_key="key"), recognizer=recognizer, on_change=on_change
+        ListenConfig(), recognizer=recognizer, on_change=on_change
     )
     session._state = ListenState(enabled=True, status="listening")
     session._stop.clear()
@@ -453,7 +544,7 @@ def test_listen_once_keeps_detected_track_on_no_match_and_error():
 def test_enable_twice_preserves_detected_track():
     gate = threading.Event()
     session = ListenSession(
-        ListenConfig(api_key="key"), recognizer=lambda config: gate.wait(0.1)
+        ListenConfig(), recognizer=lambda config: gate.wait(0.1)
     )
     detected = _track("Song", track_id="mbid:1")
     session._state = ListenState(enabled=True, status="matched", detected_track=detected)
@@ -476,7 +567,7 @@ def test_disable_during_recognition_keeps_session_disabled():
         release.wait(timeout=1)
         return _track("Song", track_id="mbid:1")
 
-    session = ListenSession(ListenConfig(api_key="key"), recognizer=recognizer)
+    session = ListenSession(ListenConfig(), recognizer=recognizer)
     assert session.enable() is True
     assert entered.wait(timeout=1)
     thread = session._thread
@@ -498,7 +589,7 @@ def test_worker_stops_when_disabled():
         started.set()
         return None
 
-    session = ListenSession(ListenConfig(api_key="key"), recognizer=recognizer)
+    session = ListenSession(ListenConfig(), recognizer=recognizer)
     assert session.enable() is True
     assert started.wait(timeout=1)
     thread = session._thread

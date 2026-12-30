@@ -9,6 +9,7 @@ from wiim_art.covers import CoverCache
 from wiim_art.listen import ListenConfig, ListenSession, ListenState, listening_track
 from wiim_art.service import Bridge, cover_for, cover_key
 from wiim_art.settings import EnvSettingsStore
+from wiim_art.tidbyt import TidbytError
 from wiim_art.vinyl import VinylOverride
 from wiim_art.web import VinylWebServer
 from wiim_art.wiim import Track, WiimError
@@ -25,9 +26,11 @@ class FakeWiim:
 class FakeTidbyt:
     def __init__(self):
         self.pushed = []
+        self.pushes = []
 
     def push_image(self, image_data, background=True):
         self.pushed.append(image_data)
+        self.pushes.append((image_data, background))
 
     def push_png(self, png, background=True):
         self.push_image(png, background=background)
@@ -390,7 +393,7 @@ def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
 
 def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
     from wiim_art.listen import ListenConfig, ListenSession
-    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     session.enable()
     try:
         tidbyt = FakeTidbyt()
@@ -644,7 +647,6 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         discogs_token=None,
         discogs_username=None,
         listen_enabled=True,
-        audd_api_key="my-audd-key",
         listen_device="plughw:1,0",
         listen_seconds=8,
         listen_interval_seconds=30,
@@ -676,9 +678,104 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
     assert isinstance(listen_session, ListenSession)
     assert web.kwargs["listen_enabled"] is True
     assert listen_session._config == ListenConfig(
-        api_key="my-audd-key",
         device="plughw:1,0",
         seconds=8,
         interval_seconds=30,
     )
     assert bridges[0]._listen is listen_session
+
+
+def test_track_change_push_is_foreground():
+    tid = FakeTidbyt()
+    b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: t.title.encode())
+    assert b.tick(now=0) is True
+    assert tid.pushes == [(b"A", False)]
+
+
+def test_idle_clock_push_stays_in_background():
+    tid = FakeTidbyt()
+    wiim = FakeWiim(_track("A"))
+    b = Bridge(
+        wiim,
+        tid,
+        None,
+        renderer=lambda t, c: b"idle" if t is None else b"track",
+    )
+    b.tick(now=0)
+    wiim.track = None
+    assert b.tick(now=10.0) is False  # idle grace starts here
+    assert b.tick(now=40.0) is True
+    assert tid.pushes[-1] == (b"idle", True)
+
+
+def test_detected_track_push_is_foreground():
+    tid = FakeTidbyt()
+    listen = FakeListen(
+        ListenState(enabled=True, status="matched", detected_track=_detected_track())
+    )
+    bridge = Bridge(
+        FakeWiim(None),
+        tid,
+        None,
+        renderer=lambda track, cover: (
+            b"idle" if track is None else str(track.title).encode()
+        ),
+        listen=listen,
+    )
+    assert bridge.tick(now=0) is True
+    assert tid.pushes == [(b"Detected", False)]
+
+
+def test_failed_foreground_push_retries_in_foreground():
+    tid = FakeTidbyt()
+    fail_next = {"yes": True}
+    original_push_image = tid.push_image
+
+    def flaky_push_image(image_data, background=True):
+        if fail_next["yes"]:
+            fail_next["yes"] = False
+            raise TidbytError("TidByt push failed: HTTP 500")
+        original_push_image(image_data, background=background)
+
+    tid.push_image = flaky_push_image
+    b = Bridge(FakeWiim(_track("A")), tid, None, renderer=lambda t, c: t.title.encode())
+    assert b.tick(now=100.0) is False
+    assert b._backoff_until == 105.0
+    assert b._pending_key == b._state_key(_track("A"))
+    assert tid.pushes == []
+    assert b.tick(now=104.0) is False
+    assert b.tick(now=105.0) is True
+    assert tid.pushes == [(b"A", False)]
+
+
+def test_failed_foreground_cover_retry_keeps_track_pending(monkeypatch):
+    state = {"cover": None}
+    monkeypatch.setattr("wiim_art.service.cover_for", lambda track, covers: state["cover"])
+    tid = FakeTidbyt()
+    attempts = {"count": 0}
+    original_push_image = tid.push_image
+
+    def flaky_push_image(image_data, background=True):
+        if attempts["count"] == 1:  # fail the cover-retry push
+            attempts["count"] += 1
+            raise TidbytError("TidByt push failed: HTTP 500")
+        attempts["count"] += 1
+        original_push_image(image_data, background=background)
+
+    tid.push_image = flaky_push_image
+    b = Bridge(
+        FakeWiim(_track("A")),
+        tid,
+        CoverCache(),
+        renderer=lambda t, c: c or b"none",
+    )
+    assert b.tick(now=0) is True
+    assert tid.pushes == [(b"none", False)]
+
+    state["cover"] = b"art"
+    assert b.tick(now=16.0) is False  # cover retry push fails
+    assert b._backoff_until == 21.0
+    assert b._pending_key == b._state_key(_track("A"))
+    assert b.tick(now=20.0) is False  # still in backoff
+    assert b.tick(now=21.0) is True
+    assert tid.pushes[-1] == (b"art", False)

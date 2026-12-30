@@ -12,7 +12,7 @@ The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
 animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
 not need a Spotify login or any cloud music account. An optional local web UI lets you show
 a record from your Discogs collection (with NFC tag support), edit settings, and arm a
-microphone listen mode that identifies tracks with AudD.
+microphone listen mode that identifies tracks using Shazam.
 
 ## Requirements
 
@@ -109,19 +109,19 @@ as a `systemd` service. Requires Python 3.11+.
 > An always-on host avoids the clock lag that can happen when a sleeping Mac misses
 > minute updates.
 
-Install dependencies. On Debian/Raspberry Pi OS, using the system Pillow package avoids
-slow source builds on low-RAM armv7l devices:
+Install dependencies. On Debian/Raspberry Pi OS, using system packages for Pillow and NumPy
+avoids slow source builds on low-RAM armv7l devices:
 
 ```sh
 sudo apt update
-sudo apt install -y python3-pip python3-venv python3-pil fonts-dejavu-core libopenjp2-7
+sudo apt install -y python3-pip python3-venv python3-pil python3-numpy fonts-dejavu-core libopenjp2-7 libopenblas0
 # Optional, only for microphone listen mode:
 sudo apt install -y alsa-utils
 git clone https://github.com/zagers/album-art.git ~/wiimart
 cd ~/wiimart
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install --upgrade pip
-.venv/bin/pip install requests
+.venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
 ```
 
@@ -171,6 +171,7 @@ After updating code:
 ```sh
 cd ~/wiimart
 git pull
+.venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
 sudo systemctl restart wiimart
 ```
@@ -187,8 +188,9 @@ rm -f ~/Library/LaunchAgents/com.wiimart.plist
 
 The first push creates an installation called `wiimart`. In the TidByt phone
 app, open your device, find that installation, and pin it (or keep it in the rotation).
-The bridge updates that installation in the background, so night mode and
-other apps are not disturbed.
+Track changes push immediately (foreground) so a newly detected song shows up
+right away; idle clock updates push in the background, so night mode and other
+apps are not disturbed while nothing is playing.
 
 ## Rotating the API key
 
@@ -285,7 +287,7 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
 - All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
   On the Pi, run `sudo systemctl restart wiimart`.
-- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`, `AUDD_API_KEY`) are masked and appear blank.
+- Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
 
@@ -295,7 +297,7 @@ use this page to repair the configuration. Search and play stay disabled until D
 ## Listen mode (microphone)
 
 Tap an NFC tag to arm a listening session; the bridge samples the microphone every so often,
-identifies each song with AudD, and pushes a TidByt card with album art for it. This is meant for a record
+identifies each song with Shazam, and pushes a TidByt card with album art for it. This is meant for a record
 player: leave one tag near the turntable to start, and one to stop. There is **no always-on
 detection** — the microphone is only used while a session is armed.
 
@@ -327,8 +329,8 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    ```sh
    # Set ADC High-Pass Filter to eliminate DC bias and 60Hz hum
    amixer -c seeed2micvoicec cset numid=36 1
-   # Set PGA capture volume to 95 (~47.5 dB)
-   amixer -c seeed2micvoicec cset numid=34 95
+   # Set PGA capture volume to 92 (non-clipping, ~46 dB)
+   amixer -c seeed2micvoicec cset numid=34 92
    amixer -c seeed2micvoicec cset numid=35 on
    sudo alsactl store
    ```
@@ -342,16 +344,12 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    sudo systemctl daemon-reload
    ```
 
-### 2. AudD API Token
+### 2. Configure `.env`
 
-`AUDD_API_KEY` defaults to `test`, which works out of the box for testing with AudD's public test tier.
-For daily listening, you can obtain a free API token with 300 monthly requests at <https://audd.io>.
-
-### 3. Configure `.env`
+Listen mode is powered by Shazam and requires **no API keys, no accounts, and no subscriptions**.
 
 ```env
 LISTEN_ENABLED=1
-AUDD_API_KEY=test
 LISTEN_DEVICE=default
 LISTEN_SECONDS=10
 LISTEN_INTERVAL_SECONDS=20
@@ -359,7 +357,6 @@ VINYL_PORT=8787
 VINYL_TOKEN=choose-a-random-shared-secret
 ```
 
-- `AUDD_API_KEY` defaults to `test` if unset.
 - `LISTEN_DEVICE` is the ALSA device from `arecord -l`, e.g. `plughw:CARD=seeed2micvoicec,DEV=0` or `plughw:1,0`.
 - `LISTEN_SECONDS` is the sample length (5–20, default 10). `LISTEN_INTERVAL_SECONDS` is the
   gap between samples (5–120, default 20), so one full recognition cycle takes their sum
@@ -371,7 +368,7 @@ Keep `.env` mode `0600` and private. Restart `wiimart` after changing these valu
 `LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
 always work so an armed session can be disarmed.
 
-### 4. NFC tags / UI
+### 3. NFC tags / UI
 
 With `VINYL_PORT` and `VINYL_TOKEN` set, two more URLs are available:
 
@@ -383,7 +380,7 @@ copy helpers for these URLs. Start clears the manual vinyl selection, arms the s
 a “Listening…” card until a confident match arrives; repeated ~10-second samples catch each
 song on the album. Stop disarms the session, clears the detected track, and falls straight back
 to WiiM/clock. Transient recognition errors keep the last detected song (or “Listening…”) and
-never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or key is logged.
+never flash an unconfirmed match. Audio samples are temporary and deleted after each lookup; no audio or fingerprints are logged.
 
 ## Tests
 

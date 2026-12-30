@@ -150,9 +150,9 @@ class Bridge:
                 raise
             return self._renderer(track, cover)
 
-    def _push(self, image: bytes, now: float) -> bool:
+    def _push(self, image: bytes, now: float, background: bool = True) -> bool:
         try:
-            self._tidbyt.push_image(image, background=True)
+            self._tidbyt.push_image(image, background=background)
         except Exception as exc:  # noqa: BLE001 - keep the bridge alive
             self._note_failure(now, exc)
             return False
@@ -232,7 +232,7 @@ class Bridge:
             self._pending_key = None
             self._idle_since = None
             return False
-        if not self._push(image, now):
+        if not self._push(image, now, background=False):
             self._pending_key = key
             return False
 
@@ -381,7 +381,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     listen_config = ListenConfig(
-        api_key=getattr(config, "audd_api_key", "test"),
         device=getattr(config, "listen_device", "default"),
         seconds=getattr(config, "listen_seconds", 10),
         interval_seconds=getattr(config, "listen_interval_seconds", 20),

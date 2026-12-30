@@ -1,23 +1,63 @@
 from __future__ import annotations
 
+import array
 import inspect
 import logging
+import math
 import subprocess
+import sys
+import wave
 import tempfile
+import textwrap
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import requests
+from shazamlite import NoMatch, Shazam
+import shazamlite.signature as _shazamlite_signature
 
-from .covers import USER_AGENT
 from .wiim import Track
 
-AUDD_URL = "https://api.audd.io/"
-AUDD_TIMEOUT = 15.0
 LOG = logging.getLogger("wiim_art")
+
+# shazamlite 0.1.0 has an impossible condition for the 3500-5500 Hz band:
+# `elif 5500 < frequency_hz <= 5500:`. Quiet acoustic passages lose most of
+# their high-frequency peaks without it, so repair the method on import.
+_SHAZAMLITE_BAND_BUG = "elif 5500 < frequency_hz <= 5500:"
+_SHAZAMLITE_BAND_FIX = "elif 3500 < frequency_hz <= 5500:"
+
+
+def _patch_shazamlite_high_band() -> None:
+    """Restore shazamlite's discarded 3500-5500 Hz peak band."""
+
+    sig_gen = getattr(_shazamlite_signature, "SignatureGenerator", None)
+    if sig_gen is None:
+        return
+    method = getattr(sig_gen, "do_peak_recognition", None)
+    if method is None:
+        return
+    try:
+        source = inspect.getsource(method)
+    except (OSError, TypeError):
+        return
+    if _SHAZAMLITE_BAND_BUG not in source:
+        return
+    fixed_source = textwrap.dedent(source).replace(
+        _SHAZAMLITE_BAND_BUG, _SHAZAMLITE_BAND_FIX, 1
+    )
+    local_ns: dict[str, object] = {}
+    exec(  # noqa: S102 - rewriting vendored library source to fix an upstream typo
+        compile(fixed_source, "<shazamlite-patched:do_peak_recognition>", "exec"),
+        _shazamlite_signature.__dict__,
+        local_ns,
+    )
+    if "do_peak_recognition" in local_ns:
+        sig_gen.do_peak_recognition = local_ns["do_peak_recognition"]
+
+
+_patch_shazamlite_high_band()
 
 
 class ListenError(RuntimeError):
@@ -26,7 +66,6 @@ class ListenError(RuntimeError):
 
 @dataclass(frozen=True)
 class ListenConfig:
-    api_key: str = "test"
     device: str = "default"
     seconds: int = 10
     interval_seconds: int = 20
@@ -54,78 +93,6 @@ def listening_track() -> Track:
         position=0,
         duration=0,
         track_id=None,
-    )
-
-
-@dataclass(frozen=True)
-class RecognitionResult:
-    title: str
-    artist: str
-    album: str
-    art_url: str | None = None
-
-
-def _extract_art_url(result: dict) -> str | None:
-    spotify = result.get("spotify")
-    if isinstance(spotify, dict):
-        album = spotify.get("album")
-        if isinstance(album, dict):
-            images = album.get("images")
-            if isinstance(images, list) and images:
-                first = images[0]
-                if isinstance(first, dict):
-                    url = first.get("url")
-                    if isinstance(url, str) and url.startswith(("http://", "https://")):
-                        return url
-
-    apple = result.get("apple_music")
-    if isinstance(apple, dict):
-        artwork = apple.get("artwork")
-        if isinstance(artwork, dict):
-            url = artwork.get("url")
-            if isinstance(url, str) and url.startswith(("http://", "https://")):
-                return url.replace("{w}x{h}", "600x600")
-
-    return None
-
-
-def _sanitize_error_message(msg: str, api_key: str | None = None) -> str:
-    clean = " ".join(msg.split())
-    if api_key and api_key in clean:
-        clean = clean.replace(api_key, "[REDACTED]")
-    if len(clean) > 120:
-        clean = clean[:117] + "..."
-    return clean
-
-
-def parse_audd(payload: object, api_key: str | None = None) -> RecognitionResult | None:
-    """Parse song metadata and artwork from an AudD recognition response."""
-
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("status") == "error":
-        err = payload.get("error")
-        code = err.get("error_code") if isinstance(err, dict) else "unknown"
-        msg = err.get("error_message") if isinstance(err, dict) else "AudD API error"
-        sanitized = _sanitize_error_message(str(msg), api_key=api_key)
-        raise ListenError(f"AudD error {code}: {sanitized}")
-    if payload.get("status") != "success":
-        return None
-    result = payload.get("result")
-    if not isinstance(result, dict):
-        return None
-    title = str(result.get("title") or "").strip()
-    artist = str(result.get("artist") or "").strip()
-    album = str(result.get("album") or "").strip()
-    if not title or not artist:
-        return None
-
-    art_url = _extract_art_url(result)
-    return RecognitionResult(
-        title=title,
-        artist=artist,
-        album=album,
-        art_url=art_url,
     )
 
 
@@ -174,37 +141,84 @@ def _capture(
         raise subprocess.CalledProcessError(proc.returncode, proc.args)
 
 
+def _sample_levels(path: Path) -> tuple[float, float]:
+    """Return approximate peak (%) and RMS of a WAV sample for diagnostics."""
+
+    try:
+        with wave.open(str(path), "rb") as wav:
+            pcm = array.array("h")
+            pcm.frombytes(wav.readframes(wav.getnframes()))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        values = pcm[::4]
+        if not values:
+            return 0.0, 0.0
+        peak = max(abs(v) for v in values) / 32767.0 * 100.0
+        rms = math.sqrt(sum(v * v for v in values) / len(values))
+        return peak, rms
+    except (EOFError, OSError, ValueError, wave.Error):
+        return 0.0, 0.0
+
+
 def recognize_once(
     config: ListenConfig,
     should_stop: Callable[[], bool] | None = None,
+    client: object = None,
 ) -> Track | None:
-    """Capture one sample, identify it, and return a detected track."""
+    """Capture one sample, identify it with Shazam, and return a detected track."""
 
-    if not config.api_key:
-        raise ListenError("AUDD_API_KEY is required for listen mode")
+    started = time.monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
+                LOG.info("Listen: capture cancelled before recognition")
                 return None
-            with open(wav_path, "rb") as audio_file:
-                response = requests.post(
-                    AUDD_URL,
-                    data={"api_token": config.api_key, "return": "apple_music,spotify"},
-                    files={"file": audio_file},
-                    timeout=AUDD_TIMEOUT,
-                    headers={"User-Agent": USER_AGENT},
-                )
-            response.raise_for_status()
-            result = parse_audd(response.json(), api_key=config.api_key)
-            if result is None:
+            peak, rms = _sample_levels(wav_path)
+            LOG.info(
+                "Listen: captured %.0fs (peak=%.1f%%, rms=%.1f) in %.1fs",
+                config.seconds,
+                peak,
+                rms,
+                time.monotonic() - started,
+            )
+            shazam = client or Shazam(
+                endpoint="discovery", max_time_seconds=12.0, scan_windows=1
+            )
+            t0 = time.monotonic()
+            try:
+                match = shazam.recognize(str(wav_path))
+            except NoMatch:
+                LOG.info("Listen: no match in %.1fs", time.monotonic() - t0)
                 return None
+            if not match:
+                LOG.info("Listen: empty recognition response in %.1fs", time.monotonic() - t0)
+                return None
+            title = str(getattr(match, "title", "") or "").strip()
+            artist = str(getattr(match, "artist", "") or "").strip()
+            if not title or not artist:
+                LOG.info("Listen: incomplete recognition response in %.1fs", time.monotonic() - t0)
+                return None
+            cover = getattr(match, "coverart", None)
+            raw_cover = str(cover or "").strip()
+            art_url = (
+                raw_cover
+                if raw_cover.startswith(("http://", "https://"))
+                else None
+            )
+            album_obj = getattr(match, "album", None)
+            album = (
+                str(getattr(album_obj, "title", None) or getattr(album_obj, "name", None) or "")
+                if album_obj is not None
+                else ""
+            ).strip()
+            LOG.info("Listen matched: %s - %s (%.1fs)", title, artist, time.monotonic() - t0)
             return Track(
-                title=result.title,
-                artist=result.artist,
-                album=result.album,
-                art_url=result.art_url,
+                title=title,
+                artist=artist,
+                album=album,
+                art_url=art_url,
                 source="Detected",
                 is_playing=True,
                 is_live=True,
@@ -214,10 +228,7 @@ def recognize_once(
             )
     except subprocess.CalledProcessError as exc:
         raise ListenError(f"arecord failed with exit code {exc.returncode}") from exc
-    except requests.HTTPError as exc:
-        code = exc.response.status_code if exc.response is not None else "error"
-        raise ListenError(f"AudD HTTP {code}") from exc
-    except (OSError, subprocess.SubprocessError, requests.RequestException) as exc:
+    except Exception as exc:
         raise ListenError(f"listen recognition failed: {type(exc).__name__}") from exc
 
 
@@ -267,6 +278,12 @@ class ListenSession:
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, args=(gen,), daemon=True)
             self._thread.start()
+        LOG.info(
+            "Listen armed (device=%s, seconds=%d, interval=%ds)",
+            self._config.device,
+            self._config.seconds,
+            self._config.interval_seconds,
+        )
         return True
 
     def disable(self) -> bool:
@@ -276,6 +293,8 @@ class ListenSession:
             self._state = ListenState()
             self._stop.set()
             self._thread = None
+        if changed:
+            LOG.info("Listen disarmed")
         return changed
 
     def _run(self, gen: int) -> None:

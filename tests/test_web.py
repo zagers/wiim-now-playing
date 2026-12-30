@@ -118,7 +118,7 @@ def test_web_play_clear_and_status_endpoints():
 def test_web_play_and_clear_disable_active_listen_mode():
     from wiim_art.listen import ListenConfig, ListenSession
     vinyl = VinylOverride()
-    session = ListenSession(ListenConfig(api_key="test"), recognizer=lambda c: None)
+    session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     server = VinylWebServer(
         vinyl, FakeDiscogs(), bind="127.0.0.1", port=0, token="secret",
         listen=session, listen_enabled=True,
@@ -208,7 +208,7 @@ def test_web_index_does_not_interpolate_thumb_into_html():
         server.stop()
 
 
-def test_web_listen_start_stop_routes():
+def test_web_listen_start_stop_routes(caplog):
     vinyl = VinylOverride()
     vinyl.set(Track("Vinyl", "Artist", "Album", None, "Vinyl", True, True, 0, 0, "discogs:1"))
     listen = FakeListen()
@@ -228,7 +228,9 @@ def test_web_listen_start_stop_routes():
             status, _, _ = _request(port, method, path)
             assert status == 403
 
-        status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
+        with caplog.at_level("INFO", logger="wiim_art"):
+            status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
+            assert any(r.message == "Listen start request" for r in caplog.records)
         assert status == 200
         assert "text/html" in (ctype or "")
         assert b"Listening mode on" in data
@@ -241,7 +243,9 @@ def test_web_listen_start_stop_routes():
         assert _request(port, "POST", "/api/listen/start?t=secret")[0] == 200
         assert listen.snapshot().detected_track is detected
 
-        status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
+        with caplog.at_level("INFO", logger="wiim_art"):
+            status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
+            assert any(r.message == "Listen stop request" for r in caplog.records)
         assert status == 200
         assert "text/html" in (ctype or "")
         assert b"Listening stopped" in data
@@ -255,7 +259,7 @@ def test_web_listen_start_stop_routes():
         server.stop()
 
 
-def test_web_listen_start_disabled_but_stop_always_works():
+def test_web_listen_start_disabled_but_stop_always_works(caplog):
     listen = FakeListen(ListenState(enabled=True, status="matched"))
     server = VinylWebServer(
         VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
@@ -263,13 +267,52 @@ def test_web_listen_start_disabled_but_stop_always_works():
     )
     server.start()
     try:
-        assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
+        with caplog.at_level("INFO", logger="wiim_art"):
+            assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
+            assert any(
+                "Listen start rejected" in r.message for r in caplog.records
+            )
         assert _request(server.port, "POST", "/api/listen/start?t=secret")[0] == 503
         assert listen.snapshot().enabled is True
         assert _request(server.port, "POST", "/api/listen/stop?t=secret")[0] == 200
         assert listen.snapshot().enabled is False
     finally:
         server.stop()
+
+
+def test_quiet_http_server_suppresses_disconnect_errors(monkeypatch):
+    from wiim_art.web import _QuietHTTPServer
+
+    server = _QuietHTTPServer(("127.0.0.1", 0), lambda *args: None)
+    try:
+        calls = []
+        monkeypatch.setattr(
+            "http.server.ThreadingHTTPServer.handle_error",
+            lambda self, req, addr: calls.append((req, addr)),
+        )
+
+        # ConnectionResetError should be suppressed silently
+        try:
+            raise ConnectionResetError("client reset")
+        except ConnectionResetError:
+            server.handle_error(None, ("127.0.0.1", 12345))
+        assert calls == []
+
+        # BrokenPipeError should be suppressed silently
+        try:
+            raise BrokenPipeError("pipe broken")
+        except BrokenPipeError:
+            server.handle_error(None, ("127.0.0.1", 12345))
+        assert calls == []
+
+        # Unexpected exceptions should be forwarded to the base handler
+        try:
+            raise ValueError("unexpected error")
+        except ValueError:
+            server.handle_error("fake_req", ("127.0.0.1", 12345))
+        assert calls == [("fake_req", ("127.0.0.1", 12345))]
+    finally:
+        server.server_close()
 
 
 def test_web_status_includes_listen_state():
@@ -384,7 +427,6 @@ def _valid_settings() -> dict:
         "VINYL_PORT": "8787",
         "VINYL_TOKEN": "vinyl",
         "LISTEN_ENABLED": "0",
-        "AUDD_API_KEY": "test",
         "LISTEN_DEVICE": "default",
         "LISTEN_SECONDS": "10",
         "LISTEN_INTERVAL_SECONDS": "20",
@@ -661,7 +703,7 @@ def test_web_settings_has_reveal_toggle(tmp_path: Path):
     try:
         status, _, data = _request(server.port, "GET", "/settings?t=secret")
         assert status == 200
-        assert data.count(b'data-secret="1"') == 4
+        assert data.count(b'data-secret="1"') == 3
         assert b'id="reveal"' in data
         assert b'type="checkbox"' in data
     finally:
