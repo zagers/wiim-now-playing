@@ -237,14 +237,17 @@ def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
 
 
 def test_recognize_once_returns_none_for_no_match(monkeypatch):
+    from shazamlite import NoMatch
+
     def fake_popen(args, **kwargs):
         if args[0] == "arecord":
             Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
     monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
-    fake_shazam = _FakeShazam(match=None)
+    fake_shazam = _FakeShazam(exc=NoMatch("no match"))
     assert recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam) is None
+
 
 
 def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):

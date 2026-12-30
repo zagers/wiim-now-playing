@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from shazamlite import Shazam
+from shazamlite import NoMatch, Shazam
 
 from .wiim import Track
 
@@ -120,7 +120,10 @@ def recognize_once(
             if should_stop is not None and should_stop():
                 return None
             shazam = client or Shazam()
-            match = shazam.recognize(str(wav_path))
+            try:
+                match = shazam.recognize(str(wav_path))
+            except NoMatch:
+                return None
             if not match:
                 return None
             title = str(getattr(match, "title", "") or "").strip()
