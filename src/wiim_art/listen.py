@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import array
 import inspect
 import logging
+import math
 import subprocess
+import sys
+import wave
 import tempfile
 import textwrap
 import threading
@@ -140,6 +144,25 @@ def _capture(
         raise subprocess.CalledProcessError(proc.returncode, proc.args)
 
 
+def _sample_levels(path: Path) -> tuple[float, float]:
+    """Return approximate peak (%) and RMS of a WAV sample for diagnostics."""
+
+    try:
+        with wave.open(str(path), "rb") as wav:
+            pcm = array.array("h")
+            pcm.frombytes(wav.readframes(wav.getnframes()))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        values = pcm[::4]
+        if not values:
+            return 0.0, 0.0
+        peak = max(abs(v) for v in values) / 32767.0 * 100.0
+        rms = math.sqrt(sum(v * v for v in values) / len(values))
+        return peak, rms
+    except (EOFError, OSError, ValueError, wave.Error):
+        return 0.0, 0.0
+
+
 def recognize_once(
     config: ListenConfig,
     should_stop: Callable[[], bool] | None = None,
@@ -147,22 +170,36 @@ def recognize_once(
 ) -> Track | None:
     """Capture one sample, identify it with Shazam, and return a detected track."""
 
+    started = time.monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():
+                LOG.info("Listen: capture cancelled before recognition")
                 return None
+            peak, rms = _sample_levels(wav_path)
+            LOG.info(
+                "Listen: captured %.0fs (peak=%.1f%%, rms=%.1f) in %.1fs",
+                config.seconds,
+                peak,
+                rms,
+                time.monotonic() - started,
+            )
             shazam = client or Shazam(endpoint="discovery", scan_windows=2)
+            t0 = time.monotonic()
             try:
                 match = shazam.recognize(str(wav_path))
             except NoMatch:
+                LOG.info("Listen: no match in %.1fs", time.monotonic() - t0)
                 return None
             if not match:
+                LOG.info("Listen: empty recognition response in %.1fs", time.monotonic() - t0)
                 return None
             title = str(getattr(match, "title", "") or "").strip()
             artist = str(getattr(match, "artist", "") or "").strip()
             if not title or not artist:
+                LOG.info("Listen: incomplete recognition response in %.1fs", time.monotonic() - t0)
                 return None
             cover = getattr(match, "coverart", None)
             art_url = (
@@ -170,6 +207,7 @@ def recognize_once(
                 if cover and str(cover).startswith(("http://", "https://"))
                 else None
             )
+            LOG.info("Listen matched: %s - %s (%.1fs)", title, artist, time.monotonic() - t0)
             return Track(
                 title=title,
                 artist=artist,
@@ -234,6 +272,12 @@ class ListenSession:
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, args=(gen,), daemon=True)
             self._thread.start()
+        LOG.info(
+            "Listen armed (device=%s, seconds=%d, interval=%ds)",
+            self._config.device,
+            self._config.seconds,
+            self._config.interval_seconds,
+        )
         return True
 
     def disable(self) -> bool:
@@ -243,6 +287,8 @@ class ListenSession:
             self._state = ListenState()
             self._stop.set()
             self._thread = None
+        if changed:
+            LOG.info("Listen disarmed")
         return changed
 
     def _run(self, gen: int) -> None:

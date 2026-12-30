@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import html
 import json
+import logging
 import math
 import threading
 from http import HTTPStatus
@@ -18,6 +19,8 @@ from .config import (
 from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
+
+LOG = logging.getLogger("wiim_art")
 
 
 INDEX_HTML = """<!doctype html>
@@ -660,11 +663,13 @@ class VinylWebServer:
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                     return
                 if outer.listen is None or not outer._listen_enabled:
+                    LOG.warning("Listen start rejected: listen mode not configured")
                     self._send_json(
                         HTTPStatus.SERVICE_UNAVAILABLE,
                         {"error": "listen mode not configured"},
                     )
                     return
+                LOG.info("Listen start request")
                 outer.vinyl.clear()
                 outer.listen.enable()
                 outer._wake_bridge()
@@ -689,6 +694,7 @@ class VinylWebServer:
                         {"error": "listen mode not configured"},
                     )
                     return
+                LOG.info("Listen stop request")
                 outer.listen.disable()
                 outer._wake_bridge()
                 if self.command == "GET":

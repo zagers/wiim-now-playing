@@ -223,6 +223,72 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     assert not paths[0].exists()
 
 
+def _sample_wav_bytes() -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        samples = [int(10000 * math.sin(i / 20)) for i in range(1600)]
+        wav.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buf.getvalue()
+
+
+def test_recognize_once_logs_capture_levels_and_match(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    wav_bytes = _sample_wav_bytes()
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(wav_bytes)
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_shazam = _FakeShazam(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
+
+    with caplog.at_level("INFO", logger="wiim_art"):
+        track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
+
+    assert track is not None and track.title == "Heartbreaker"
+    messages = [r.message for r in caplog.records]
+    assert any("Listen: captured 8s (peak=" in m and "rms=" in m for m in messages)
+    assert any("Listen matched: Heartbreaker - Led Zeppelin" in m for m in messages)
+    assert not any("secret" in m.lower() for m in messages)
+
+
+def test_recognize_once_logs_no_match(monkeypatch, tmp_path, caplog):
+    from shazamlite import NoMatch
+
+    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+
+    def fake_popen(args, **kwargs):
+        Path(args[-1]).write_bytes(_sample_wav_bytes())
+        return _FakeProc(args, 0)
+
+    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    fake_shazam = _FakeShazam(exc=NoMatch("no match"))
+
+    with caplog.at_level("INFO", logger="wiim_art"):
+        assert recognize_once(ListenConfig(), client=fake_shazam) is None
+
+    assert any("Listen: no match in" in r.message for r in caplog.records)
+
+
+def test_listen_session_logs_arm_and_disarm(caplog):
+    session = ListenSession(ListenConfig(), recognizer=lambda config: None)
+    with caplog.at_level("INFO", logger="wiim_art"):
+        assert session.enable() is True
+        assert session.disable() is True
+
+    messages = [r.message for r in caplog.records]
+    assert any("Listen armed (device=default, seconds=10, interval=20s)" in m for m in messages)
+    assert any("Listen disarmed" in m for m in messages)
+
+
 def test_shazamlite_high_frequency_band_is_restored():
     """Regression test for shazamlite's impossible `5500 < hz <= 5500` band."""
 

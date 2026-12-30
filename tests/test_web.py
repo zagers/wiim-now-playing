@@ -208,7 +208,7 @@ def test_web_index_does_not_interpolate_thumb_into_html():
         server.stop()
 
 
-def test_web_listen_start_stop_routes():
+def test_web_listen_start_stop_routes(caplog):
     vinyl = VinylOverride()
     vinyl.set(Track("Vinyl", "Artist", "Album", None, "Vinyl", True, True, 0, 0, "discogs:1"))
     listen = FakeListen()
@@ -228,7 +228,9 @@ def test_web_listen_start_stop_routes():
             status, _, _ = _request(port, method, path)
             assert status == 403
 
-        status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
+        with caplog.at_level("INFO", logger="wiim_art"):
+            status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
+            assert any(r.message == "Listen start request" for r in caplog.records)
         assert status == 200
         assert "text/html" in (ctype or "")
         assert b"Listening mode on" in data
@@ -241,7 +243,9 @@ def test_web_listen_start_stop_routes():
         assert _request(port, "POST", "/api/listen/start?t=secret")[0] == 200
         assert listen.snapshot().detected_track is detected
 
-        status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
+        with caplog.at_level("INFO", logger="wiim_art"):
+            status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
+            assert any(r.message == "Listen stop request" for r in caplog.records)
         assert status == 200
         assert "text/html" in (ctype or "")
         assert b"Listening stopped" in data
@@ -255,7 +259,7 @@ def test_web_listen_start_stop_routes():
         server.stop()
 
 
-def test_web_listen_start_disabled_but_stop_always_works():
+def test_web_listen_start_disabled_but_stop_always_works(caplog):
     listen = FakeListen(ListenState(enabled=True, status="matched"))
     server = VinylWebServer(
         VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,
@@ -263,7 +267,11 @@ def test_web_listen_start_disabled_but_stop_always_works():
     )
     server.start()
     try:
-        assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
+        with caplog.at_level("INFO", logger="wiim_art"):
+            assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
+            assert any(
+                "Listen start rejected" in r.message for r in caplog.records
+            )
         assert _request(server.port, "POST", "/api/listen/start?t=secret")[0] == 503
         assert listen.snapshot().enabled is True
         assert _request(server.port, "POST", "/api/listen/stop?t=secret")[0] == 200
