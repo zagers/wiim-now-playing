@@ -20,7 +20,7 @@ import shazamlite.signature as _shazamlite_signature
 
 from .wiim import Track
 
-LOG = logging.getLogger("wiim_art")
+LOG = logging.getLogger("wiim_now_playing")
 
 # shazamlite 0.1.0 has an impossible condition for the 3500-5500 Hz band:
 # `elif 5500 < frequency_hz <= 5500:`. Quiet acoustic passages lose most of
@@ -169,7 +169,7 @@ def recognize_once(
 
     started = time.monotonic()
     try:
-        with tempfile.TemporaryDirectory(prefix="wiimart-listen-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="wiim-now-playing-listen-") as temp_dir:
             wav_path = Path(temp_dir) / "sample.wav"
             _capture(config.device, config.seconds, wav_path, should_stop=should_stop)
             if should_stop is not None and should_stop():

@@ -1,7 +1,7 @@
 # Env Settings UI Design
 
 ## Intent
-Let the user adjust all `wiimart` `.env` settings from the existing phone-friendly local web UI, without editing files over SSH. Clock style must apply immediately; other settings are saved to `.env` and require a normal service restart.
+Let the user adjust all `wiim-now-playing` `.env` settings from the existing phone-friendly local web UI, without editing files over SSH. Clock style must apply immediately; other settings are saved to `.env` and require a normal service restart.
 
 ## Goals
 - Add a token-protected `/settings` page linked from the vinyl “Now Spinning” page.
@@ -10,7 +10,7 @@ Let the user adjust all `wiimart` `.env` settings from the existing phone-friend
 - Mask secret fields by default; allow reveal and blank-to-keep semantics.
 - Validate values before saving.
 - Immediately update running `CLOCK_STYLE` and wake the bridge for a refresh.
-- For non-clock changes, display “Saved to .env — restart wiimart to apply.”
+- For non-clock changes, display “Saved to .env — restart wiim-now-playing to apply.”
 
 ## Non-goals
 - No restart button and no live apply for non-clock settings.
@@ -41,7 +41,7 @@ Let the user adjust all `wiimart` `.env` settings from the existing phone-friend
   - Required: `TIDBYT_DEVICE_ID`, `TIDBYT_API_TOKEN`.
   - Numeric: `POLL_SECONDS` (min 2.0), `VINYL_PORT` (blank disables; otherwise 1–65535).
   - Enum: `CLOCK_STYLE` in `basic|flip|nixie`.
-  - Installation ID kept pinned/defaulted to `wiimart`; warn if changed rather than silently accepting weird IDs.
+  - Installation ID kept pinned/defaulted to `wiim-now-playing`; warn if changed rather than silently accepting weird IDs.
 - Runtime behavior:
   - If `CLOCK_STYLE` changed, call a callback into `Bridge` to set `bridge.clock_style` and wake the loop; optionally force a render of current display so the new clock style appears promptly.
   - For all other changes, return a restart notice.

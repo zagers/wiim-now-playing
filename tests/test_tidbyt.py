@@ -1,6 +1,6 @@
 import base64
 
-from wiim_art.tidbyt import TidbytClient
+from wiim_now_playing.tidbyt import TidbytClient
 
 
 class FakeResponse:
@@ -16,10 +16,10 @@ def test_push_encodes_base64_and_installation(monkeypatch):
         return FakeResponse()
 
     monkeypatch.setattr("requests.post", fake_post)
-    TidbytClient("tok", "dev", "wiimart").push_image(b"RIFF....WEBP")
+    TidbytClient("tok", "dev", "wiim-now-playing").push_image(b"RIFF....WEBP")
     assert sent["url"].endswith("/v0/devices/dev/push")
     assert base64.b64decode(sent["json"]["image"]) == b"RIFF....WEBP"
-    assert sent["json"]["installationID"] == "wiimart"
+    assert sent["json"]["installationID"] == "wiim-now-playing"
     assert sent["json"]["background"] is True
     assert sent["headers"]["Authorization"] == "Bearer tok"
 
@@ -31,7 +31,7 @@ def test_push_raises_without_leaking_token(monkeypatch):
 
     monkeypatch.setattr("requests.post", lambda *a, **k: Bad())
     try:
-        TidbytClient("sekrit", "dev", "wiimart").push_png(b"x")
+        TidbytClient("sekrit", "dev", "wiim-now-playing").push_png(b"x")
     except Exception as exc:
         assert "sekrit" not in str(exc)
     else:

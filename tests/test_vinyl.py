@@ -1,5 +1,5 @@
-from wiim_art.vinyl import VinylOverride
-from wiim_art.wiim import Track
+from wiim_now_playing.vinyl import VinylOverride
+from wiim_now_playing.wiim import Track
 
 
 def _track(title="Nevermind"):

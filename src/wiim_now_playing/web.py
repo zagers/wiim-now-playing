@@ -21,14 +21,14 @@ from .discogs import DiscogsClient, DiscogsError
 from .settings import EnvSettingsStore, KNOWN_KEYS, SECRET_KEYS
 from .vinyl import VinylOverride
 
-LOG = logging.getLogger("wiim_art")
+LOG = logging.getLogger("wiim_now_playing")
 
 
 INDEX_HTML = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WiiMart Vinyl</title>
+<title>WiiM Now Playing</title>
 <style>
   body { font-family: -apple-system, system-ui, sans-serif; margin: 16px; background:#111; color:#eee; }
   h1 { margin: 0 0 12px; font-size: 22px; }
@@ -200,7 +200,7 @@ def _page(title: str, body: str, accent: str = "#2bd9c3") -> str:
   a {{ color:#8fd7ff; }}
 </style>
 <div class="wrap">
-  <div class="badge">WiiMart Vinyl</div>
+  <div class="badge">WiiM Now Playing</div>
   {body}
 </div>
 """.format(title=html.escape(title), accent=accent, body=body)
@@ -210,7 +210,7 @@ SETTINGS_HTML = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WiiMart Settings</title>
+<title>WiiM Now Playing Settings</title>
 <style>
   body { font-family:-apple-system,system-ui,sans-serif; margin:0; background:#111; color:#eee; }
   .wrap { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
@@ -248,7 +248,7 @@ SETTINGS_HTML = """<!doctype html>
       <h2>Clock</h2>
       <label>CLOCK_STYLE</label>
       <select name="CLOCK_STYLE"><option value="basic">basic</option><option value="flip">flip</option><option value="nixie">nixie</option></select>
-      <div class="hint">Clock style applies immediately. Other changes need a wiimart restart.</div>
+      <div class="hint">Clock style applies immediately. Other changes need a wiim-now-playing restart.</div>
     </div>
     <div class="group">
       <h2>Discogs / Vinyl</h2>
@@ -621,7 +621,7 @@ class VinylWebServer:
                     != (current.get("TIDBYT_INSTALLATION_ID") or DEFAULT_INSTALLATION_ID)
                 ):
                     warnings.append(
-                        "TIDBYT_INSTALLATION_ID changed; keep wiimart unless the new ID is valid."
+                        "TIDBYT_INSTALLATION_ID changed; keep wiimnowplaying unless the new ID is valid."
                     )
 
                 outer.settings_store.update(values)
@@ -643,7 +643,7 @@ class VinylWebServer:
                 if clock_changed and clock_applied and not non_clock_changed:
                     message = "Clock style applied immediately."
                 else:
-                    message = "Saved to .env — restart wiimart to apply."
+                    message = "Saved to .env — restart wiim-now-playing to apply."
                 restart_required = bool(non_clock_changed or (clock_changed and not clock_applied))
                 self._send_json(
                     HTTPStatus.OK,

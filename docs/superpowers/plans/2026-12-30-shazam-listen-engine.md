@@ -31,8 +31,8 @@
 
 **Files:**
 - Modify: `pyproject.toml`
-- Modify: `src/wiim_art/config.py`
-- Modify: `src/wiim_art/settings.py`
+- Modify: `src/wiim_now_playing/config.py`
+- Modify: `src/wiim_now_playing/settings.py`
 - Modify: `.env.example`
 - Test: `tests/test_config.py`
 - Test: `tests/test_settings.py`
@@ -48,16 +48,16 @@
 - [ ] **Step 5: Commit**
 
 ```bash
-git add pyproject.toml src/wiim_art/config.py src/wiim_art/settings.py .env.example tests/test_config.py tests/test_settings.py
+git add pyproject.toml src/wiim_now_playing/config.py src/wiim_now_playing/settings.py .env.example tests/test_config.py tests/test_settings.py
 git commit -m "feat(config): remove API key requirements for listen mode and add shazamlite dependency"
 ```
 
 ---
 
-### Task 2: Implement Shazam Recognition Engine in `src/wiim_art/listen.py`
+### Task 2: Implement Shazam Recognition Engine in `src/wiim_now_playing/listen.py`
 
 **Files:**
-- Modify: `src/wiim_art/listen.py`
+- Modify: `src/wiim_now_playing/listen.py`
 - Test: `tests/test_listen.py`
 
 **Interfaces:**
@@ -66,12 +66,12 @@ git commit -m "feat(config): remove API key requirements for listen mode and add
 
 - [ ] **Step 1: Write failing tests in `tests/test_listen.py`**
 - [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement Shazam recognition using `shazamlite` in `src/wiim_art/listen.py`**
+- [ ] **Step 3: Implement Shazam recognition using `shazamlite` in `src/wiim_now_playing/listen.py`**
 - [ ] **Step 4: Run tests to verify they pass**
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/listen.py tests/test_listen.py
+git add src/wiim_now_playing/listen.py tests/test_listen.py
 git commit -m "feat(listen): integrate shazamlite for keyless acoustic song recognition"
 ```
 
@@ -80,8 +80,8 @@ git commit -m "feat(listen): integrate shazamlite for keyless acoustic song reco
 ### Task 3: Service, Web UI & Documentation Updates
 
 **Files:**
-- Modify: `src/wiim_art/service.py`
-- Modify: `src/wiim_art/web.py`
+- Modify: `src/wiim_now_playing/service.py`
+- Modify: `src/wiim_now_playing/web.py`
 - Modify: `README.md`
 - Test: `tests/test_service.py`
 - Test: `tests/test_web.py`
@@ -94,6 +94,6 @@ git commit -m "feat(listen): integrate shazamlite for keyless acoustic song reco
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/wiim_art/service.py src/wiim_art/web.py README.md tests/test_service.py tests/test_web.py
+git add src/wiim_now_playing/service.py src/wiim_now_playing/web.py README.md tests/test_service.py tests/test_web.py
 git commit -m "feat(web,docs): update service, web UI, and documentation for keyless Shazam listen mode"
 ```

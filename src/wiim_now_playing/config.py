@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WIIM_HOST = "wiim.local"
-DEFAULT_INSTALLATION_ID = "wiimart"
+DEFAULT_INSTALLATION_ID = "wiimnowplaying"
 DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_CLOCK_STYLE = "basic"
 CLOCK_STYLES = {"basic", "flip", "nixie"}

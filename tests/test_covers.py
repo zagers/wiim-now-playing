@@ -1,4 +1,4 @@
-from wiim_art.covers import (
+from wiim_now_playing.covers import (
     CoverCache,
     _deezer_cover,
     _itunes_cover,
@@ -45,21 +45,21 @@ def test_candidate_urls_are_https_and_encoded():
 
 def test_fetch_cover_closes_response_on_non_200(monkeypatch):
     response = FakeResponse(status=404)
-    monkeypatch.setattr("wiim_art.covers.requests.get", lambda *a, **k: response)
+    monkeypatch.setattr("wiim_now_playing.covers.requests.get", lambda *a, **k: response)
     assert fetch_cover("https://example/cover.jpg") is None
     assert response.closed
 
 
 def test_fetch_cover_closes_response_on_non_image(monkeypatch):
     response = FakeResponse(content_type="text/html")
-    monkeypatch.setattr("wiim_art.covers.requests.get", lambda *a, **k: response)
+    monkeypatch.setattr("wiim_now_playing.covers.requests.get", lambda *a, **k: response)
     assert fetch_cover("https://example/cover.jpg") is None
     assert response.closed
 
 
 def test_fetch_cover_rejects_oversized_body(monkeypatch):
     response = FakeResponse(chunks=(b"x" * (1024 * 1024),) * 3)
-    monkeypatch.setattr("wiim_art.covers.requests.get", lambda *a, **k: response)
+    monkeypatch.setattr("wiim_now_playing.covers.requests.get", lambda *a, **k: response)
     assert fetch_cover("https://example/cover.jpg") is None
     assert response.closed
 
@@ -134,6 +134,6 @@ def test_itunes_cover_ignores_accents():
 
 def test_lookup_cover_closes_search_response_on_error(monkeypatch):
     response = FakeResponse(status=500)
-    monkeypatch.setattr("wiim_art.covers.requests.get", lambda *a, **k: response)
+    monkeypatch.setattr("wiim_now_playing.covers.requests.get", lambda *a, **k: response)
     assert lookup_cover("A", "B") is None
     assert response.closed

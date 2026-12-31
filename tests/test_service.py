@@ -4,15 +4,15 @@ from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 
-from wiim_art.config import Config
-from wiim_art.covers import CoverCache
-from wiim_art.listen import ListenConfig, ListenSession, ListenState, listening_track
-from wiim_art.service import Bridge, cover_for, cover_key
-from wiim_art.settings import EnvSettingsStore
-from wiim_art.tidbyt import TidbytError
-from wiim_art.vinyl import VinylOverride
-from wiim_art.web import VinylWebServer
-from wiim_art.wiim import Track, WiimError
+from wiim_now_playing.config import Config
+from wiim_now_playing.covers import CoverCache
+from wiim_now_playing.listen import ListenConfig, ListenSession, ListenState, listening_track
+from wiim_now_playing.service import Bridge, cover_for, cover_key
+from wiim_now_playing.settings import EnvSettingsStore
+from wiim_now_playing.tidbyt import TidbytError
+from wiim_now_playing.vinyl import VinylOverride
+from wiim_now_playing.web import VinylWebServer
+from wiim_now_playing.wiim import Track, WiimError
 
 
 class FakeWiim:
@@ -56,7 +56,7 @@ def _config():
         wiim_host="wiim.local",
         tidbyt_token="token",
         tidbyt_device_id="device",
-        tidbyt_installation_id="wiimart",
+        tidbyt_installation_id="wiimnowplaying",
         poll_seconds=2.0,
     )
 
@@ -97,7 +97,7 @@ def test_debounce_uses_track_change_not_last_push():
 def test_retries_cover_after_miss(monkeypatch):
     state = {"cover": None}
     monkeypatch.setattr(
-        "wiim_art.service.cover_for", lambda track, covers: state["cover"]
+        "wiim_now_playing.service.cover_for", lambda track, covers: state["cover"]
     )
     tid = FakeTidbyt()
     b = Bridge(
@@ -292,7 +292,7 @@ def test_progress_plateau_does_not_refetch_cover(monkeypatch):
         covers.put(cover_key(track), b"cover")
         return b"cover"
 
-    monkeypatch.setattr("wiim_art.service.cover_for", fake_cover)
+    monkeypatch.setattr("wiim_now_playing.service.cover_for", fake_cover)
     track = Track(
         title="A",
         artist="B",
@@ -319,7 +319,7 @@ def test_progress_plateau_does_not_refetch_cover(monkeypatch):
 
 
 def test_track_position_change_does_not_repush(monkeypatch):
-    monkeypatch.setattr("wiim_art.service.cover_for", lambda track, covers: b"cover")
+    monkeypatch.setattr("wiim_now_playing.service.cover_for", lambda track, covers: b"cover")
     tid = FakeTidbyt()
     track = Track(
         title="A",
@@ -351,7 +351,7 @@ def test_cover_for_prefers_art_url_over_cached_lookup(monkeypatch):
     cache = CoverCache()
     track = _track("A")
     cache.put(track.identity + ("",), b"lookup")
-    monkeypatch.setattr("wiim_art.service.fetch_cover", lambda url, timeout=8.0: b"url")
+    monkeypatch.setattr("wiim_now_playing.service.fetch_cover", lambda url, timeout=8.0: b"url")
     art_track = Track(**{**track.__dict__, "art_url": "https://example/cover.jpg"})
     assert cover_for(art_track, cache) == b"url"
     assert cover_for(art_track, cache) == b"url"
@@ -359,9 +359,9 @@ def test_cover_for_prefers_art_url_over_cached_lookup(monkeypatch):
 
 def test_cover_for_skips_lookup_when_url_fetch_fails(monkeypatch):
     called = []
-    monkeypatch.setattr("wiim_art.service.fetch_cover", lambda url, timeout=8.0: None)
+    monkeypatch.setattr("wiim_now_playing.service.fetch_cover", lambda url, timeout=8.0: None)
     monkeypatch.setattr(
-        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a)
+        "wiim_now_playing.service.lookup_cover", lambda *a, **k: called.append(a)
     )
     track = _track("A")
     art_track = Track(**{**track.__dict__, "art_url": "https://example/cover.jpg"})
@@ -372,7 +372,7 @@ def test_cover_for_skips_lookup_when_url_fetch_fails(monkeypatch):
 def test_cover_for_treats_non_http_url_as_missing(monkeypatch):
     called = []
     monkeypatch.setattr(
-        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
+        "wiim_now_playing.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
     )
     track = _track("A")
     art_track = Track(**{**track.__dict__, "art_url": "file:///cover.jpg"})
@@ -383,16 +383,16 @@ def test_cover_for_treats_non_http_url_as_missing(monkeypatch):
 def test_cover_for_skips_lookup_for_listening_placeholder(monkeypatch):
     called = []
     monkeypatch.setattr(
-        "wiim_art.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
+        "wiim_now_playing.service.lookup_cover", lambda *a, **k: called.append(a) or b"lookup"
     )
-    from wiim_art.listen import listening_track
+    from wiim_now_playing.listen import listening_track
     track = listening_track()
     assert cover_for(track, CoverCache()) is None
     assert called == []
 
 
 def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
-    from wiim_art.listen import ListenConfig, ListenSession
+    from wiim_now_playing.listen import ListenConfig, ListenSession
     session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     session.enable()
     try:
@@ -418,11 +418,11 @@ def test_listening_placeholder_does_not_mark_cover_missing_or_debounce():
 def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
     monkeypatch.setattr(Config, "load", staticmethod(_config))
     monkeypatch.setattr(
-        "wiim_art.wiim.WiimClient.get_state",
+        "wiim_now_playing.wiim.WiimClient.get_state",
         lambda self: (_ for _ in ()).throw(WiimError("offline")),
     )
     preview = tmp_path / "preview.png"
-    from wiim_art.service import main
+    from wiim_now_playing.service import main
 
     assert main(["--dry-run", "--preview", str(preview)]) == 1
     assert not preview.exists()
@@ -431,10 +431,10 @@ def test_dry_run_reports_unreachable_wiim(monkeypatch, tmp_path):
 def test_once_returns_nonzero_when_unreachable(monkeypatch):
     monkeypatch.setattr(Config, "load", staticmethod(_config))
     monkeypatch.setattr(
-        "wiim_art.wiim.WiimClient.get_state",
+        "wiim_now_playing.wiim.WiimClient.get_state",
         lambda self: (_ for _ in ()).throw(WiimError("offline")),
     )
-    from wiim_art.service import main
+    from wiim_now_playing.service import main
 
     assert main(["--once"]) == 1
 
@@ -476,17 +476,17 @@ def test_paused_track_transitions_to_clock_after_timeout():
 import logging
 from pathlib import Path
 
-from wiim_art.service import configure_logging
+from wiim_now_playing.service import configure_logging
 
 
 def test_configure_logging_rotates_file(tmp_path: Path, monkeypatch):
-    import wiim_art.service as service
+    import wiim_now_playing.service as service
 
     monkeypatch.setattr(service, "LOG_MAX_BYTES", 1024)
     monkeypatch.setattr(service, "LOG_BACKUP_COUNT", 2)
-    log = tmp_path / "wiimart.log"
+    log = tmp_path / "wiim-now-playing.log"
     service.configure_logging(verbose=False, log_file=log)
-    logger = logging.getLogger("wiim_art")
+    logger = logging.getLogger("wiim_now_playing")
 
     for i in range(200):
         logger.info("line-%04d %s", i, "x" * 80)
@@ -496,9 +496,9 @@ def test_configure_logging_rotates_file(tmp_path: Path, monkeypatch):
 
     assert log.exists()
     assert log.stat().st_size <= 1500
-    assert (tmp_path / "wiimart.log.1").exists()
+    assert (tmp_path / "wiim-now-playing.log.1").exists()
     # backup count 2 means at most .1 and .2
-    assert not (tmp_path / "wiimart.log.3").exists()
+    assert not (tmp_path / "wiim-now-playing.log.3").exists()
 
 
 def test_set_clock_style_applies_immediately():
@@ -604,7 +604,7 @@ def test_web_settings_applies_clock_to_bridge(tmp_path: Path):
             "WIIM_HOST": "wiim.local",
             "TIDBYT_DEVICE_ID": "device",
             "TIDBYT_API_TOKEN": "token",
-            "TIDBYT_INSTALLATION_ID": "wiimart",
+            "TIDBYT_INSTALLATION_ID": "wiimnowplaying",
             "POLL_SECONDS": "2",
             "CLOCK_STYLE": "nixie",
             "DISCOGS_TOKEN": "",
@@ -638,7 +638,7 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         wiim_host="wiim.local",
         tidbyt_token="token",
         tidbyt_device_id="device",
-        tidbyt_installation_id="wiimart",
+        tidbyt_installation_id="wiimnowplaying",
         poll_seconds=2.0,
         clock_style="basic",
         vinyl_port=8787,
@@ -659,10 +659,10 @@ def test_main_starts_web_without_discogs_token(monkeypatch):
         bridges.append(self)
 
     monkeypatch.setattr(Config, "load", staticmethod(lambda: cfg))
-    monkeypatch.setattr("wiim_art.web.VinylWebServer", FakeWebServer)
+    monkeypatch.setattr("wiim_now_playing.web.VinylWebServer", FakeWebServer)
     monkeypatch.setattr(Bridge, "__init__", recording_init)
     monkeypatch.setattr(Bridge, "run_forever", lambda self: None)
-    from wiim_art.service import main
+    from wiim_now_playing.service import main
 
     assert main([]) == 0
     assert len(FakeWebServer.instances) == 1
@@ -750,7 +750,7 @@ def test_failed_foreground_push_retries_in_foreground():
 
 def test_failed_foreground_cover_retry_keeps_track_pending(monkeypatch):
     state = {"cover": None}
-    monkeypatch.setattr("wiim_art.service.cover_for", lambda track, covers: state["cover"])
+    monkeypatch.setattr("wiim_now_playing.service.cover_for", lambda track, covers: state["cover"])
     tid = FakeTidbyt()
     attempts = {"count": 0}
     original_push_image = tid.push_image

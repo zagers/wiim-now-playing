@@ -34,7 +34,7 @@
 ### Task 1: Animated WebP Renderer
 
 **Files:**
-- Modify: `src/wiim_art/render.py`
+- Modify: `src/wiim_now_playing/render.py`
 - Modify: `tests/test_render.py`
 
 **Interfaces:**
@@ -48,8 +48,8 @@
 ```python
 from io import BytesIO
 from PIL import Image
-from wiim_art.render import render, render_idle, render_input
-from wiim_art.wiim import Track
+from wiim_now_playing.render import render, render_idle, render_input
+from wiim_now_playing.wiim import Track
 
 
 def test_render_playing_track_emits_animated_webp():
@@ -105,7 +105,7 @@ def test_render_idle_and_input_remain_64x32():
 Run: `.venv/bin/python -m pytest tests/test_render.py -v`
 Expected: FAIL (emits static PNG, not animated WebP).
 
-- [ ] **Step 3: Implement animated WebP generation in `src/wiim_art/render.py`**
+- [ ] **Step 3: Implement animated WebP generation in `src/wiim_now_playing/render.py`**
 
 - Art frame (64×32): cover cover-cropped with `ImageOps.fit` to 64×32. State dot in top-right or bottom-right corner: 4×4 amber (`#FFB347`) for live, teal (`#2BD9C3`) for non-live. Paused: dim 50% with `#081018`, draw 2 white pause bars in center, omit state dot.
 - Text frames (64×32):
@@ -121,7 +121,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/render.py tests/test_render.py
+git add src/wiim_now_playing/render.py tests/test_render.py
 git commit -m "feat: render animated full-bleed art and scrolling text cards"
 ```
 
@@ -130,8 +130,8 @@ git commit -m "feat: render animated full-bleed art and scrolling text cards"
 ### Task 2: Update TidByt Push Client & Service State Machine
 
 **Files:**
-- Modify: `src/wiim_art/tidbyt.py`
-- Modify: `src/wiim_art/service.py`
+- Modify: `src/wiim_now_playing/tidbyt.py`
+- Modify: `src/wiim_now_playing/service.py`
 - Modify: `tests/test_tidbyt.py`
 - Modify: `tests/test_service.py`
 
@@ -166,7 +166,7 @@ Expected: All tests PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/service.py src/wiim_art/tidbyt.py tests/test_service.py tests/test_tidbyt.py
+git add src/wiim_now_playing/service.py src/wiim_now_playing/tidbyt.py tests/test_service.py tests/test_tidbyt.py
 git commit -m "refactor: simplify bridge service to push on state changes without progress timer"
 ```
 
@@ -188,13 +188,13 @@ Update descriptions of display behavior:
 
 - [ ] **Step 2: Run preview and verify live output**
 
-Run: `.venv/bin/wiimart --dry-run --preview preview.webp`
+Run: `.venv/bin/wiim-now-playing --dry-run --preview preview.webp`
 Verify that `preview.webp` is generated and animated.
 
 - [ ] **Step 3: Re-deploy launchd agent**
 
 Run: `make deploy`
-Inspect logs with `tail -n 20 ~/Library/Logs/wiimart.log`.
+Inspect logs with `tail -n 20 ~/Library/Logs/wiim-now-playing.log`.
 Verify the agent starts up and successfully pushes an animated frame to the TidByt device.
 
 - [ ] **Step 4: Commit and finalize**

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from wiim_art.wiim import Track, parse_meta, parse_status
+from wiim_now_playing.wiim import Track, parse_meta, parse_status
 
 FIX = Path(__file__).parent / "fixtures"
 

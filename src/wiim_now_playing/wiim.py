@@ -182,7 +182,7 @@ class WiimClient:
         for base in self._base_urls():
             url = f"{base}/httpapi.asp?command={command}"
             try:
-                request = Request(url, headers={"User-Agent": "wiim-art/0.1"})
+                request = Request(url, headers={"User-Agent": "wiim-now-playing/0.1"})
                 with urlopen(
                     request, timeout=self.timeout, context=self._ssl
                 ) as response:

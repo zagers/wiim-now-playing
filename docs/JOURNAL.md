@@ -26,7 +26,7 @@ Running log of architectural decisions, hardware findings, debugging outcomes, a
 ## Standing Invariants & Design Decisions
 
 - **WiiM display:** Full-bleed art + text cards, paused→clock after 60s, idle clock. No progress bar, no `LIVE` badge, no source badging.
-- **Clocks:** `CLOCK_STYLE=basic|flip|nixie`; `nixie` uses 12-hour format with leading zero and keeps the date. `CLOCK_STYLE` applies immediately; other settings require restarting `wiimart` (no restart button in the web UI).
+- **Clocks:** `CLOCK_STYLE=basic|flip|nixie`; `nixie` uses 12-hour format with leading zero and keeps the date. `CLOCK_STYLE` applies immediately; other settings require restarting `wiim-now-playing` (no restart button in the web UI).
 - **Vinyl override:** Wins over WiiM while active; `/clear` restores WiiM/clock. Stable NFC URLs: `/play?release_id=<DISCOGS_RELEASE_ID>&t=<VINYL_TOKEN>` and `/clear?t=<VINYL_TOKEN>`.
 - **Web server & security:** Starts whenever `VINYL_PORT` is set, even without `DISCOGS_TOKEN`. `/settings` and settings APIs remain token-protected when `VINYL_TOKEN` is set. `LISTEN_ENABLED=1` requires `VINYL_TOKEN` even on loopback. `.env` writes are atomic, concurrency-safe, and `0600`.
 - **Listen mode:** Manual only (no auto-detect); mic captures only while armed; exactly two NFC tags (start/stop). Start overrides manual vinyl; stop clears detected state and returns to normal display immediately. While armed with no match, show `"Listening…"`. Keep last detected track on transient recognition errors. No audio, fingerprints, or API keys in logs; temporary WAV files are always deleted.
@@ -55,7 +55,7 @@ Running log of architectural decisions, hardware findings, debugging outcomes, a
   - Added `_QuietHTTPServer` to suppress benign client-disconnect socket tracebacks.
 - **Root-cause fix #1 — dropped high-frequency band in `shazamlite 0.1.0`** (`d8cd0f9`):
   - Found a bug in `shazamlite`'s `signature.py:331`: `elif 5500 < frequency_hz <= 5500:` (always false), which drops the entire `hz_3500_5500` peak band.
-  - Auto-patched on import in `src/wiim_art/listen.py` so `3500 < frequency_hz <= 5500` is restored, and switched to the `discovery` backend.
+  - Auto-patched on import in `src/wiim_now_playing/listen.py` so `3500 < frequency_hz <= 5500` is restored, and switched to the `discovery` backend.
   - Filed upstream issue https://github.com/danielytuk/shazamlite/issues/1 with a deterministic synthetic repro (6s @16kHz noise, `default_rng(42)`, std 0.25 → `has 3500-5500: False`; one-line fix yields 185 peaks in that band). Holding off on a PR until the maintainer responds.
 - **Root-cause fix #2 — mic clipping & ALSA tuning** (`2ae93ff`):
   - Added diagnostic logging for requests, capture peak/RMS levels, and recognition outcomes (no audio/fingerprints logged).

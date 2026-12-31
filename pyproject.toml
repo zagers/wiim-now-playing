@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wiimart"
+name = "wiim-now-playing"
 version = "0.1.0"
-description = "Show WiiM now-playing album art on a TidByt"
+description = "Show WiiM now playing on a TidByt display"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -25,15 +25,14 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/zagers/album-art"
-Repository = "https://github.com/zagers/album-art"
+Homepage = "https://github.com/zagers/wiim-now-playing"
+Repository = "https://github.com/zagers/wiim-now-playing"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
 [project.scripts]
-wiimart = "wiim_art.__main__:main"
-wiim-art = "wiim_art.__main__:main"
+wiim-now-playing = "wiim_now_playing.__main__:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

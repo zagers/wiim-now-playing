@@ -61,7 +61,7 @@ def main() -> int:
     env = load_dotenv(ROOT / ".env")
     device = env.get("TIDBYT_DEVICE_ID")
     token = env.get("TIDBYT_API_TOKEN")
-    installation = env.get("TIDBYT_INSTALLATION_ID", "wiimart")
+    installation = env.get("TIDBYT_INSTALLATION_ID", "wiimnowplaying")
 
     missing = [name for name, value in (
         ("TIDBYT_DEVICE_ID", device),

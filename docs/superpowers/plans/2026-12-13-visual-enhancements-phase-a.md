@@ -29,7 +29,7 @@
 ### Task 1: Palette Color Wash Extraction
 
 **Files:**
-- Create: `src/wiim_art/palette.py`
+- Create: `src/wiim_now_playing/palette.py`
 - Test: `tests/test_palette.py`
 
 **Interfaces:**
@@ -41,7 +41,7 @@
 ```python
 from io import BytesIO
 from PIL import Image
-from wiim_art.palette import extract_color_wash
+from wiim_now_playing.palette import extract_color_wash
 
 
 def test_extract_color_wash_defaults_on_none():
@@ -64,7 +64,7 @@ def test_extract_color_wash_produces_dark_tint_from_vibrant_cover():
 Run: `.venv/bin/python -m pytest tests/test_palette.py -v`
 Expected: FAIL with ModuleNotFoundError.
 
-- [ ] **Step 3: Implement `src/wiim_art/palette.py`**
+- [ ] **Step 3: Implement `src/wiim_now_playing/palette.py`**
 
 Downsample image, score colors favoring saturation, and convert dominant hue via `colorsys` to a dark background wash (luminance ~0.12).
 
@@ -76,7 +76,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/palette.py tests/test_palette.py
+git add src/wiim_now_playing/palette.py tests/test_palette.py
 git commit -m "feat: add cover color wash extractor"
 ```
 
@@ -85,11 +85,11 @@ git commit -m "feat: add cover color wash extractor"
 ### Task 2: Source Badges and Ambient Audio Pulse
 
 **Files:**
-- Modify: `src/wiim_art/render.py`
+- Modify: `src/wiim_now_playing/render.py`
 - Test: `tests/test_render.py`
 
 **Interfaces:**
-- Consumes: `extract_color_wash` from `src/wiim_art/palette.py`.
+- Consumes: `extract_color_wash` from `src/wiim_now_playing/palette.py`.
 - Produces:
   - Updated `_render_art_card(track, cover: bytes | None) -> list[Image.Image]` generating multi-frame ambient pulse across rows 30–31 when playing.
   - `draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x: int, y: int)` drawing custom 8×8 icons for Spotify, Radio, Bluetooth, and Network.
@@ -107,7 +107,7 @@ Verify that:
 Run: `.venv/bin/python -m pytest tests/test_render.py -v`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement badges, pulse, and wash background in `src/wiim_art/render.py`**
+- [ ] **Step 3: Implement badges, pulse, and wash background in `src/wiim_now_playing/render.py`**
 
 - [ ] **Step 4: Run full test suite**
 
@@ -117,7 +117,7 @@ Expected: PASS (all tests pass).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/render.py tests/test_render.py
+git add src/wiim_now_playing/render.py tests/test_render.py
 git commit -m "feat: add source badges, audio pulse, and dynamic album color wash"
 ```
 

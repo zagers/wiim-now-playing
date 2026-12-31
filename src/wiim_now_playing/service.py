@@ -15,7 +15,7 @@ from .render import render
 from .tidbyt import TidbytClient
 from .wiim import Track, WiimClient, WiimError
 
-LOG = logging.getLogger("wiim_art")
+LOG = logging.getLogger("wiim_now_playing")
 DEBOUNCE_SECONDS = 1.5
 COVER_RETRY_SECONDS = 15.0
 COVER_RETRY_LIMIT = 4
@@ -316,7 +316,7 @@ def configure_logging(verbose: bool, log_file: Path | None = None) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="WiiM album art on a TidByt")
+    parser = argparse.ArgumentParser(description="WiiM now playing on a TidByt")
     parser.add_argument("--once", action="store_true", help="render and push one frame")
     parser.add_argument(
         "--dry-run",

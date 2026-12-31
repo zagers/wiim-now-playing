@@ -37,6 +37,6 @@ Alternatives considered: (1) actual flip animation on minute change — cooler b
 
 ## Implementation Notes
 
-- Files: `src/wiim_art/config.py`, `src/wiim_art/render.py`, `src/wiim_art/service.py`, `README.md`, `.env.example`, tests (`tests/test_render.py`, `tests/test_config.py` / service as needed).
+- Files: `src/wiim_now_playing/config.py`, `src/wiim_now_playing/render.py`, `src/wiim_now_playing/service.py`, `README.md`, `.env.example`, tests (`tests/test_render.py`, `tests/test_config.py` / service as needed).
 - Add tests that assert `flip` produces a 64×32 image and differs from `basic` for the same time; keep existing basic clock behavior.
 - Verify with ` .venv/bin/python -m pytest -q` locally. Do not deploy to Pi unless requested.

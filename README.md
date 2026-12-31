@@ -1,4 +1,4 @@
-# wiimart
+# wiim-now-playing
 
 Show what a WiiM streamer is playing — cover art, title, artist, and album — on a
 TidByt display, updated automatically for any music source (Radio Paradise, Spotify,
@@ -9,7 +9,7 @@ WiiM (local API)  ->  bridge  ->  TidByt push API  ->  TidByt display
 ```
 
 The bridge polls the WiiM every 2 seconds, fetches the current cover, renders an
-animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimart`. It does
+animated 64×32 WebP, and pushes it to a fixed TidByt installation named `wiimnowplaying`. It does
 not need a Spotify login or any cloud music account. An optional local web UI lets you show
 a record from your Discogs collection (with NFC tag support), edit settings, and arm a
 microphone listen mode that identifies tracks using Shazam.
@@ -25,7 +25,7 @@ microphone listen mode that identifies tracks using Shazam.
 
 ```sh
 git clone <repo-url>
-cd album-art
+cd wiim-now-playing
 python3 -m venv .venv
 .venv/bin/pip install ".[dev]"
 cp .env.example .env
@@ -38,7 +38,7 @@ Edit `.env`:
 WIIM_HOST=wiim.local
 TIDBYT_DEVICE_ID=your-device-id
 TIDBYT_API_TOKEN=your-api-token
-TIDBYT_INSTALLATION_ID=wiimart
+TIDBYT_INSTALLATION_ID=wiimnowplaying
 POLL_SECONDS=2
 ```
 
@@ -48,20 +48,20 @@ POLL_SECONDS=2
 
 ```sh
 # Render the current track to a preview file without touching the display
-.venv/bin/wiimart --dry-run --preview preview.webp
+.venv/bin/wiim-now-playing --dry-run --preview preview.webp
 
 # Render and push one frame now
-.venv/bin/wiimart --once
+.venv/bin/wiim-now-playing --once
 ```
 
 `--dry-run` writes an image file so you can inspect the layout before pushing.
-`--once` pushes to the `wiimart` installation immediately (interrupting the
+`--once` pushes to the `wiimnowplaying` installation immediately (interrupting the
 rotation once), which is useful for setup checks.
 
 ## Run it continuously (macOS launchd)
 
 macOS `launchd` agents cannot read directories like `~/Documents` without Full Disk Access permissions.
-`make deploy` sets up the runtime in `~/Library/Application Support/wiimart` and configures the agent automatically:
+`make deploy` sets up the runtime in `~/Library/Application Support/wiim-now-playing` and configures the agent automatically:
 
 ```sh
 make deploy
@@ -73,12 +73,12 @@ installs the LaunchAgent plist, and starts the background agent.
 Check status and logs:
 
 ```sh
-launchctl print gui/$(id -u)/com.wiimart | head -30
-tail -f ~/Library/Logs/wiimart.log
+launchctl print gui/$(id -u)/com.wiim-now-playing | head -30
+tail -f ~/Library/Logs/wiim-now-playing.log
 ```
 
-The app log (`~/Library/Logs/wiimart.log`) rotates automatically (1 MB, 3 backups).
-Launchd stdout/stderr goes to `~/Library/Logs/wiimart.stderr.log`.
+The app log (`~/Library/Logs/wiim-now-playing.log`) rotates automatically (1 MB, 3 backups).
+Launchd stdout/stderr goes to `~/Library/Logs/wiim-now-playing.stderr.log`.
 
 After changing `.env` (for example, rotating the token), sync and restart:
 
@@ -117,24 +117,24 @@ sudo apt update
 sudo apt install -y python3-pip python3-venv python3-pil python3-numpy fonts-dejavu-core libopenjp2-7 libopenblas0
 # Optional, only for microphone listen mode:
 sudo apt install -y alsa-utils
-git clone https://github.com/zagers/album-art.git ~/wiimart
-cd ~/wiimart
+git clone https://github.com/zagers/wiim-now-playing.git ~/wiim-now-playing
+cd ~/wiim-now-playing
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
 ```
 
-Create `/home/<user>/wiimart/.env` (mode `0600`) with the same values as above, then
+Create `/home/<user>/wiim-now-playing/.env` (mode `0600`) with the same values as above, then
 test:
 
 ```sh
 chmod 600 .env
-.venv/bin/wiimart --dry-run --preview /tmp/wiimart-preview.webp
-.venv/bin/wiimart --once
+.venv/bin/wiim-now-playing --dry-run --preview /tmp/wiim-now-playing-preview.webp
+.venv/bin/wiim-now-playing --once
 ```
 
-Create `/etc/systemd/system/wiimart.service` (adjust `User` and paths):
+Create `/etc/systemd/system/wiim-now-playing.service` (adjust `User` and paths):
 
 ```ini
 [Unit]
@@ -145,8 +145,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=<user>
-WorkingDirectory=/home/<user>/wiimart
-ExecStart=/home/<user>/wiimart/.venv/bin/wiimart
+WorkingDirectory=/home/<user>/wiim-now-playing
+ExecStart=/home/<user>/wiim-now-playing/.venv/bin/wiim-now-playing
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
@@ -161,33 +161,37 @@ Enable and check it:
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now wiimart
-sudo systemctl status wiimart --no-pager
-journalctl -u wiimart -f
+sudo systemctl enable --now wiim-now-playing
+sudo systemctl status wiim-now-playing --no-pager
+journalctl -u wiim-now-playing -f
 ```
 
 After updating code:
 
 ```sh
-cd ~/wiimart
+cd ~/wiim-now-playing
 git pull
 .venv/bin/pip install requests shazamlite
 .venv/bin/pip install --no-deps .
-sudo systemctl restart wiimart
+sudo systemctl restart wiim-now-playing
 ```
 
 If you move the bridge from the Mac to a Pi, disable the Mac LaunchAgent to avoid
 double-pushing:
 
 ```sh
-launchctl bootout gui/$(id -u)/com.wiimart 2>/dev/null || true
-rm -f ~/Library/LaunchAgents/com.wiimart.plist
+launchctl bootout gui/$(id -u)/com.wiim-now-playing 2>/dev/null || true
+rm -f ~/Library/LaunchAgents/com.wiim-now-playing.plist
 ```
 
 ## Pin the display
 
-The first push creates an installation called `wiimart`. In the TidByt phone
-app, open your device, find that installation, and pin it (or keep it in the rotation).
+The first push creates an installation called `wiimnowplaying` (the alphanumeric form of
+the project name, since TidByt installation IDs cannot contain hyphens). If you already
+have an existing installation pinned — for example `wiimart` from an earlier version —
+keep its `TIDBYT_INSTALLATION_ID` in `.env` to avoid creating a second installation.
+In the TidByt phone app, open your device, find the installation, and pin it (or keep it
+in the rotation).
 Track changes push immediately (foreground) so a newly detected song shows up
 right away; idle clock updates push in the background, so night mode and other
 apps are not disturbed while nothing is playing.
@@ -198,7 +202,7 @@ The TidByt API key is device-scoped and long-lived. If you get a new one:
 
 1. Put the new value in `.env`.
 2. Run `make sync-env` to copy it to the runtime and restart the agent.
-3. Confirm with `tail -f ~/Library/Logs/wiimart.log`.
+3. Confirm with `tail -f ~/Library/Logs/wiim-now-playing.log`.
 
 No code changes are needed.
 
@@ -260,7 +264,7 @@ Notes:
 
 ### 2. Run / restart
 
-Run `wiimart` as usual (or restart the Pi service). When configured, it logs:
+Run `wiim-now-playing` as usual (or restart the Pi service). When configured, it logs:
 
 ```text
 Web control: http://0.0.0.0:8787
@@ -285,8 +289,8 @@ Open `http://<pi-lan-ip>:8787/?t=<VINYL_TOKEN>` on your phone and tap **Settings
 (the link keeps the token). This page edits the same values as `.env`:
 
 - **CLOCK_STYLE** (`basic`, `flip`, `nixie`) applies immediately — the display refreshes without a restart.
-- All other changes are saved to `.env` and show “Saved to .env — restart wiimart to apply.”
-  On the Pi, run `sudo systemctl restart wiimart`.
+- All other changes are saved to `.env` and show “Saved to .env — restart wiim-now-playing to apply.”
+  On the Pi, run `sudo systemctl restart wiim-now-playing`.
 - Secret fields (`TIDBYT_API_TOKEN`, `DISCOGS_TOKEN`, `VINYL_TOKEN`) are masked and appear blank.
   Leave a secret blank to keep its current value.
 - Comments and unknown lines in `.env` are preserved. Invalid values are rejected without saving.
@@ -336,8 +340,8 @@ supported by the kernel's in-tree `snd-soc-tlv320aic3x` driver.
    ```
 3. **Persist 2.5V MICBIAS on boot**:
    ```sh
-   sudo mkdir -p /etc/systemd/system/wiimart.service.d
-   sudo tee /etc/systemd/system/wiimart.service.d/micbias.conf << 'EOF'
+   sudo mkdir -p /etc/systemd/system/wiim-now-playing.service.d
+   sudo tee /etc/systemd/system/wiim-now-playing.service.d/micbias.conf << 'EOF'
    [Service]
    ExecStartPre=+/usr/sbin/i2cset -y -f 1 0x18 25 0x86
    EOF
@@ -363,8 +367,8 @@ VINYL_TOKEN=choose-a-random-shared-secret
   (~30 seconds by default).
 - `VINYL_TOKEN` is required whenever `LISTEN_ENABLED=1` (protects `/listen/start` and `/listen/stop`).
 
-Keep `.env` mode `0600` and private. Restart `wiimart` after changing these values
-(`sudo systemctl restart wiimart` on the Pi, or `make sync-env` on macOS).
+Keep `.env` mode `0600` and private. Restart `wiim-now-playing` after changing these values
+(`sudo systemctl restart wiim-now-playing` on the Pi, or `make sync-env` on macOS).
 `LISTEN_ENABLED=0` (the default) makes the start endpoints return HTTP 503; the stop endpoints
 always work so an armed session can be disarmed.
 
@@ -397,12 +401,12 @@ MIT — see [LICENSE](LICENSE).
 - `TidByt push failed: HTTP 401` — the token is wrong or expired. Get a fresh
   key from the app and update `.env`.
 - `TidByt push failed: HTTP 400` — installation IDs must be alphanumeric.
-  Keep `TIDBYT_INSTALLATION_ID=wiimart`.
+  Keep `TIDBYT_INSTALLATION_ID=wiimnowplaying`.
 - The device's `lastSeen` field may look stale in the TidByt API even while the
   display is online; trust the push result and the screen, not `lastSeen`.
 - If the WiiM hostname changes or mDNS resolution fails, set `WIIM_HOST` to its local IP address.
 - If local HTTPS fails, the client retries plain HTTP on port 80.
 - App logs rotate automatically when using `--log-file` (1 MB x 3 backups). For the macOS
-  launchd install this is `~/Library/Logs/wiimart.log` (with `wiimart.log.1` etc. as
-  older backups); launchd stderr is in `~/Library/Logs/wiimart.stderr.log`. On Pi/systemd,
-  use `journalctl -u wiimart`.
+  launchd install this is `~/Library/Logs/wiim-now-playing.log` (with `wiim-now-playing.log.1` etc. as
+  older backups); launchd stderr is in `~/Library/Logs/wiim-now-playing.stderr.log`. On Pi/systemd,
+  use `journalctl -u wiim-now-playing`.

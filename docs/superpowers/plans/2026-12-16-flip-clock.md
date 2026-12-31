@@ -29,8 +29,8 @@
 ### Task 1: Config + style plumbing
 
 **Files:**
-- Modify: `src/wiim_art/config.py`
-- Modify: `src/wiim_art/service.py`
+- Modify: `src/wiim_now_playing/config.py`
+- Modify: `src/wiim_now_playing/service.py`
 - Modify: `.env.example`
 - Test: `tests/test_config.py`
 
@@ -42,7 +42,7 @@
 ### Task 2: Flip clock renderer
 
 **Files:**
-- Modify: `src/wiim_art/render.py`
+- Modify: `src/wiim_now_playing/render.py`
 - Test: `tests/test_render.py`
 
 - [ ] Add failing tests: `render_idle` accepts clock_style, flip differs from basic, flip is 64x32 PNG.

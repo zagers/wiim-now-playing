@@ -8,7 +8,7 @@ from urllib.parse import quote
 import requests
 
 MAX_COVER_BYTES = 2 * 1024 * 1024
-USER_AGENT = "wiim-art/0.1"
+USER_AGENT = "wiim-now-playing/0.1"
 VERSION_MARKERS = (
     "remaster",
     "deluxe",

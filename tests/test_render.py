@@ -3,8 +3,8 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw
 
-from wiim_art.render import render, render_idle, render_input
-from wiim_art.wiim import Track
+from wiim_now_playing.render import render, render_idle, render_input
+from wiim_now_playing.wiim import Track
 
 
 def test_render_playing_track_emits_animated_webp():
@@ -50,7 +50,7 @@ def test_render_paused_track_has_paused_subtitle():
 
 
 def test_render_listening_placeholder_only_shows_text_card():
-    from wiim_art.listen import listening_track
+    from wiim_now_playing.listen import listening_track
     track = listening_track()
     data = render(track, None)
     im = Image.open(BytesIO(data))
@@ -177,7 +177,7 @@ def test_render_multi_line_title_stays_static_when_wrapped():
 
 
 def test_text_card_duration_always_totals_target_ms():
-    from wiim_art.render import _render_text_frames, TARGET_TEXT_DURATION_MS
+    from wiim_now_playing.render import _render_text_frames, TARGET_TEXT_DURATION_MS
     # Track with short scroll (e.g. 13 frames)
     t = Track("One Big Holiday", "My Morning Jacket", "It Still Moves", None, "Network", True, True, 0, 0, None)
     frames, durs = _render_text_frames(t)
@@ -185,7 +185,7 @@ def test_text_card_duration_always_totals_target_ms():
 
 
 def test_render_idle_uses_12hr_time_without_bottom_bar():
-    from wiim_art.render import render_idle
+    from wiim_now_playing.render import render_idle
     # 9:05 PM = 21:05
     dt = datetime(2026, 12, 13, 21, 5)
     data = render_idle(dt)
@@ -242,7 +242,7 @@ def test_render_unicode_characters_render_cleanly_without_replacement_boxes():
 
 
 def test_font_renders_accented_character_correctly():
-    from wiim_art.render import _font
+    from wiim_now_playing.render import _font
     f = _font(10)
     im = Image.new("L", (20, 20), 0)
     draw = ImageDraw.Draw(im)

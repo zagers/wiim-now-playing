@@ -30,7 +30,7 @@ Enhance visual fidelity, legibility, and source clarity of the now-playing cards
 ## Detailed Design
 
 ### 1. Palette Extraction & Wash
-- In `src/wiim_art/palette.py`:
+- In `src/wiim_now_playing/palette.py`:
   - `extract_color_wash(cover_bytes: bytes | None) -> tuple[int, int, int]`
   - Downsamples cover to 32×32.
   - Scores colors favoring saturation and moderate value (`score = count * (saturation ** 1.5) * (value ** 0.5)`).
@@ -38,7 +38,7 @@ Enhance visual fidelity, legibility, and source clarity of the now-playing cards
   - Returns `(r, g, b)` tuple. If no cover, returns `(8, 16, 24)` (`#081018`).
 
 ### 2. Source Badges
-- In `src/wiim_art/render.py`:
+- In `src/wiim_now_playing/render.py`:
   - `draw_source_badge(draw: ImageDraw.Draw, source: str | None, is_live: bool, x: int = 54, y: int = 2)`
   - **Spotify:** 8×8 green circle `#1ED760` with sound curves.
   - **Live Radio / Radio Paradise:** 8×8 amber broadcast tower `#FFB347` with signal waves.

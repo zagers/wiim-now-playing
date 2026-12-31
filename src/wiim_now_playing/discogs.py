@@ -7,7 +7,7 @@ import requests
 from .wiim import Track
 
 DISCOGS_API = "https://api.discogs.com"
-USER_AGENT = "wiimart/0.1 +https://github.com/zagers/album-art"
+USER_AGENT = "wiim-now-playing/0.1 +https://github.com/zagers/wiim-now-playing"
 
 
 class DiscogsError(RuntimeError):

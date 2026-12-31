@@ -3,12 +3,12 @@ import threading
 from http.client import HTTPConnection
 from pathlib import Path
 
-from wiim_art.listen import ListenState
-from wiim_art.settings import EnvSettingsStore
+from wiim_now_playing.listen import ListenState
+from wiim_now_playing.settings import EnvSettingsStore
 
-from wiim_art.web import VinylWebServer
-from wiim_art.vinyl import VinylOverride
-from wiim_art.wiim import Track
+from wiim_now_playing.web import VinylWebServer
+from wiim_now_playing.vinyl import VinylOverride
+from wiim_now_playing.wiim import Track
 
 
 class FakeListen:
@@ -116,7 +116,7 @@ def test_web_play_clear_and_status_endpoints():
 
 
 def test_web_play_and_clear_disable_active_listen_mode():
-    from wiim_art.listen import ListenConfig, ListenSession
+    from wiim_now_playing.listen import ListenConfig, ListenSession
     vinyl = VinylOverride()
     session = ListenSession(ListenConfig(), recognizer=lambda c: None)
     server = VinylWebServer(
@@ -228,7 +228,7 @@ def test_web_listen_start_stop_routes(caplog):
             status, _, _ = _request(port, method, path)
             assert status == 403
 
-        with caplog.at_level("INFO", logger="wiim_art"):
+        with caplog.at_level("INFO", logger="wiim_now_playing"):
             status, ctype, data = _request(port, "GET", "/listen/start?t=secret")
             assert any(r.message == "Listen start request" for r in caplog.records)
         assert status == 200
@@ -243,7 +243,7 @@ def test_web_listen_start_stop_routes(caplog):
         assert _request(port, "POST", "/api/listen/start?t=secret")[0] == 200
         assert listen.snapshot().detected_track is detected
 
-        with caplog.at_level("INFO", logger="wiim_art"):
+        with caplog.at_level("INFO", logger="wiim_now_playing"):
             status, ctype, data = _request(port, "GET", "/listen/stop?t=secret")
             assert any(r.message == "Listen stop request" for r in caplog.records)
         assert status == 200
@@ -267,7 +267,7 @@ def test_web_listen_start_disabled_but_stop_always_works(caplog):
     )
     server.start()
     try:
-        with caplog.at_level("INFO", logger="wiim_art"):
+        with caplog.at_level("INFO", logger="wiim_now_playing"):
             assert _request(server.port, "GET", "/listen/start?t=secret")[0] == 503
             assert any(
                 "Listen start rejected" in r.message for r in caplog.records
@@ -281,7 +281,7 @@ def test_web_listen_start_disabled_but_stop_always_works(caplog):
 
 
 def test_quiet_http_server_suppresses_disconnect_errors(monkeypatch):
-    from wiim_art.web import _QuietHTTPServer
+    from wiim_now_playing.web import _QuietHTTPServer
 
     server = _QuietHTTPServer(("127.0.0.1", 0), lambda *args: None)
     try:
@@ -418,7 +418,7 @@ def _valid_settings() -> dict:
         "WIIM_HOST": "wiim.local",
         "TIDBYT_DEVICE_ID": "device",
         "TIDBYT_API_TOKEN": "token",
-        "TIDBYT_INSTALLATION_ID": "wiimart",
+        "TIDBYT_INSTALLATION_ID": "wiimnowplaying",
         "POLL_SECONDS": "2",
         "CLOCK_STYLE": "flip",
         "DISCOGS_TOKEN": "discogs",
@@ -591,7 +591,7 @@ def test_web_settings_validation_rejects_bad_values_without_writing(tmp_path: Pa
 
 def test_web_settings_warns_when_installation_id_changes(tmp_path: Path):
     env = tmp_path / ".env"
-    env.write_text("TIDBYT_INSTALLATION_ID=wiimart\nCLOCK_STYLE=basic\n")
+    env.write_text("TIDBYT_INSTALLATION_ID=wiimnowplaying\nCLOCK_STYLE=basic\n")
     store = EnvSettingsStore(env)
     server = VinylWebServer(
         VinylOverride(), FakeDiscogs(), bind="127.0.0.1", port=0,

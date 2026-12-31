@@ -3,8 +3,8 @@ import stat
 import threading
 from pathlib import Path
 
-import wiim_art.settings as settings
-from wiim_art.settings import EnvSettingsStore
+import wiim_now_playing.settings as settings
+from wiim_now_playing.settings import EnvSettingsStore
 
 KNOWN_KEYS = [
     "WIIM_HOST",
@@ -56,7 +56,7 @@ def test_update_preserves_comments_unknown_keys_and_appends_missing(tmp_path: Pa
             "WIIM_HOST": "new.local",
             "TIDBYT_DEVICE_ID": "device",
             "TIDBYT_API_TOKEN": "token",
-            "TIDBYT_INSTALLATION_ID": "wiimart",
+            "TIDBYT_INSTALLATION_ID": "wiimnowplaying",
             "POLL_SECONDS": "2",
             "CLOCK_STYLE": "nixie",
             "DISCOGS_TOKEN": "discogs",

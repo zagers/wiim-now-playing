@@ -2,7 +2,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from wiim_art.palette import extract_color_wash
+from wiim_now_playing.palette import extract_color_wash
 
 
 def test_extract_color_wash_defaults_on_none():

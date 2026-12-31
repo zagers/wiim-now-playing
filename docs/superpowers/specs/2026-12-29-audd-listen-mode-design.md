@@ -4,7 +4,7 @@
 AcoustID is architected for full digital file verification (CD rips/audio files) and does not support ambient room microphone snippet recognition. AudD is designed specifically for acoustic snippet recognition from microphones, and we validated on the Pi Zero 2 W that it identifies turntable/room audio in ~2 seconds over standard HTTP with zero extra system dependencies.
 
 ## Goals
-- Replace AcoustID / `fpcalc` with AudD in `src/wiim_art/listen.py`.
+- Replace AcoustID / `fpcalc` with AudD in `src/wiim_now_playing/listen.py`.
 - Keep the existing manual Listen mode lifecycle, state machine, and NFC endpoints (`/listen/start`, `/listen/stop`, `GET` and `POST`) unchanged.
 - Eliminate the external `fpcalc` system binary requirement.
 - Capture a 7–10 second WAV file via `arecord`, POST to `https://api.audd.io/`, parse `result` (`title`, `artist`, `album`, and direct cover image URL from Spotify/Apple Music if available), and clean up the temporary file immediately.

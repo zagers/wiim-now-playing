@@ -28,7 +28,7 @@
 ### Task 1: Foreground push on track changes
 
 **Files:**
-- Modify: `src/wiim_art/service.py:153-161` (`_push`), `src/wiim_art/service.py:235` (`_tick_track`)
+- Modify: `src/wiim_now_playing/service.py:153-161` (`_push`), `src/wiim_now_playing/service.py:235` (`_tick_track`)
 - Modify: `tests/test_service.py` (`FakeTidbyt` and new tests)
 - Modify: `README.md:186-191`
 - Create: `docs/superpowers/specs/2026-12-30-foreground-track-push-design.md` (already written; commit with this task)
@@ -89,7 +89,7 @@ Expected: FAIL (`False` pushed or `tid.pushes` missing).
 
 - [ ] **Step 3: Implement the change**
 
-In `src/wiim_art/service.py`, change `_push` signature to `def _push(self, image: bytes, now: float, background: bool = True) -> bool:` and pass `background=background` to `self._tidbyt.push_image(...)`. In `_tick_track`, call `self._push(image, now, background=False)`. Leave `_tick_idle` calling `self._push(image, now)`.
+In `src/wiim_now_playing/service.py`, change `_push` signature to `def _push(self, image: bytes, now: float, background: bool = True) -> bool:` and pass `background=background` to `self._tidbyt.push_image(...)`. In `_tick_track`, call `self._push(image, now, background=False)`. Leave `_tick_idle` calling `self._push(image, now)`.
 
 Update `README.md` "Pin the display" to say track changes push immediately (foreground), while clock/idle updates stay in the background so night mode and other apps are not disturbed.
 
@@ -101,6 +101,6 @@ Expected: PASS (all tests, including the three new ones).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/service.py tests/test_service.py README.md docs/superpowers/specs/2026-12-30-foreground-track-push-design.md docs/superpowers/plans/2026-12-30-foreground-track-push.md
+git add src/wiim_now_playing/service.py tests/test_service.py README.md docs/superpowers/specs/2026-12-30-foreground-track-push-design.md docs/superpowers/plans/2026-12-30-foreground-track-push.md
 git commit -m "feat: push track changes in foreground for immediate TidByt updates"
 ```

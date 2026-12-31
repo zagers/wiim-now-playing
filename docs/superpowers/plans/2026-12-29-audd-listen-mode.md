@@ -31,8 +31,8 @@
 ### Task 1: Configuration & Settings Keys Update
 
 **Files:**
-- Modify: `src/wiim_art/config.py`
-- Modify: `src/wiim_art/settings.py`
+- Modify: `src/wiim_now_playing/config.py`
+- Modify: `src/wiim_now_playing/settings.py`
 - Modify: `.env.example`
 - Test: `tests/test_config.py`
 - Test: `tests/test_settings.py`
@@ -50,7 +50,7 @@ Add tests verifying `Config.audd_api_key` defaults to `"test"`, reads custom env
 Run: `.venv/bin/python -m pytest tests/test_config.py tests/test_settings.py`
 Expected: FAIL due to missing `audd_api_key` attribute.
 
-- [ ] **Step 3: Update `src/wiim_art/config.py`, `src/wiim_art/settings.py`, and `.env.example`**
+- [ ] **Step 3: Update `src/wiim_now_playing/config.py`, `src/wiim_now_playing/settings.py`, and `.env.example`**
 
 Replace `acoustid_api_key` / `acoustid_user_key` with `audd_api_key` in `Config`, defaulting to `"test"`. Update `settings.py` keys and `.env.example`.
 
@@ -62,16 +62,16 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/config.py src/wiim_art/settings.py .env.example tests/test_config.py tests/test_settings.py
+git add src/wiim_now_playing/config.py src/wiim_now_playing/settings.py .env.example tests/test_config.py tests/test_settings.py
 git commit -m "feat(config): switch listen mode configuration keys from AcoustID to AudD"
 ```
 
 ---
 
-### Task 2: AudD Recognition Engine in `src/wiim_art/listen.py`
+### Task 2: AudD Recognition Engine in `src/wiim_now_playing/listen.py`
 
 **Files:**
-- Modify: `src/wiim_art/listen.py`
+- Modify: `src/wiim_now_playing/listen.py`
 - Test: `tests/test_listen.py`
 
 **Interfaces:**
@@ -94,7 +94,7 @@ Add tests for:
 Run: `.venv/bin/python -m pytest tests/test_listen.py`
 Expected: FAIL
 
-- [ ] **Step 3: Implement AudD recognition in `src/wiim_art/listen.py`**
+- [ ] **Step 3: Implement AudD recognition in `src/wiim_now_playing/listen.py`**
 
 - Update `ListenConfig` to have `api_key: str = "test"`.
 - Implement `parse_audd(payload: dict) -> RecognitionResult | None`.
@@ -109,7 +109,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/listen.py tests/test_listen.py
+git add src/wiim_now_playing/listen.py tests/test_listen.py
 git commit -m "feat(listen): implement AudD music recognition engine with direct artwork support"
 ```
 
@@ -118,8 +118,8 @@ git commit -m "feat(listen): implement AudD music recognition engine with direct
 ### Task 3: Service, Web Settings, and Documentation Updates
 
 **Files:**
-- Modify: `src/wiim_art/service.py`
-- Modify: `src/wiim_art/web.py`
+- Modify: `src/wiim_now_playing/service.py`
+- Modify: `src/wiim_now_playing/web.py`
 - Modify: `README.md`
 - Test: `tests/test_web.py`
 - Test: `tests/test_service.py`
@@ -137,7 +137,7 @@ Add tests asserting `/settings` includes `AUDD_API_KEY`, masks it as a secret, a
 Run: `.venv/bin/python -m pytest tests/test_web.py tests/test_service.py`
 Expected: FAIL
 
-- [ ] **Step 3: Update `src/wiim_art/service.py`, `src/wiim_art/web.py`, and `README.md`**
+- [ ] **Step 3: Update `src/wiim_now_playing/service.py`, `src/wiim_now_playing/web.py`, and `README.md`**
 
 - Update `service.py` line 382 to pass `api_key=getattr(config, "audd_api_key", "test")`.
 - Update `web.py` settings form HTML and JavaScript to include `AUDD_API_KEY`.
@@ -156,7 +156,7 @@ Expected: 100% PASS
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/wiim_art/service.py src/wiim_art/web.py README.md tests/test_web.py tests/test_service.py
+git add src/wiim_now_playing/service.py src/wiim_now_playing/web.py README.md tests/test_web.py tests/test_service.py
 git commit -m "feat(web,docs): update settings UI and documentation for AudD listen mode"
 ```
 
@@ -166,6 +166,6 @@ git commit -m "feat(web,docs): update settings UI and documentation for AudD lis
 
 - [ ] **Step 1: Push `feat/listen-mode-nfc` branch to GitHub**
 - [ ] **Step 2: Pull update on Pi (`git pull --ff-only origin feat/listen-mode-nfc` and `.venv/bin/pip install --no-deps .`)**
-- [ ] **Step 3: Update `~/wiimart/.env` on the Pi (set `AUDD_API_KEY=test` or token)**
-- [ ] **Step 4: Run `wiimart --verbose` in foreground, trigger `/listen/start`, play song, and verify TidByt switches to song title, artist, and cover art!**
-- [ ] **Step 5: Trigger `/listen/stop`, verify TidByt immediately returns to clock/WiiM, and restart `wiimart.service`**
+- [ ] **Step 3: Update `~/wiim-now-playing/.env` on the Pi (set `AUDD_API_KEY=test` or token)**
+- [ ] **Step 4: Run `wiim-now-playing --verbose` in foreground, trigger `/listen/start`, play song, and verify TidByt switches to song title, artist, and cover art!**
+- [ ] **Step 5: Trigger `/listen/stop`, verify TidByt immediately returns to clock/WiiM, and restart `wiim-now-playing.service`**

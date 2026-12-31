@@ -17,7 +17,7 @@
 - `VINYL_BIND`/`VINYL_PORT` changes require restart; do not rebind the live server.
 - `POLL_SECONDS` must be >= 2.0.
 - `CLOCK_STYLE` must be one of `basic`, `flip`, `nixie`.
-- Keep `TIDBYT_INSTALLATION_ID=wiimart` as default/pinned behavior; warn if changed, do not silently normalize.
+- Keep `TIDBYT_INSTALLATION_ID=wiimnowplaying` as default/pinned behavior; warn if changed, do not silently normalize.
 
 ## Review Focus
 - Blank secret input: reasonable user expects “keep current value”, not erase token — pinned by Task 1 tests for secret-preserve behavior.
@@ -31,11 +31,11 @@
 ### Task 1: Env settings store
 
 **Files:**
-- Create: `src/wiim_art/settings.py`
+- Create: `src/wiim_now_playing/settings.py`
 - Test: `tests/test_settings.py`
 
 **Interfaces:**
-- Consumes: `.env` plain KEY=VALUE format used by `wiim_art.config.load_dotenv`.
+- Consumes: `.env` plain KEY=VALUE format used by `wiim_now_playing.config.load_dotenv`.
 - Produces: `EnvSettingsStore(path: Path)`, `read() -> dict[str, str]`, `update(values: dict[str, str]) -> dict[str, str]`; `read()` returns known keys with empty strings for missing values.
 
 - [x] **Step 1: Write failing tests for read and update**
@@ -48,11 +48,11 @@ Write tests in `tests/test_settings.py`:
 - [x] **Step 2: Run test to verify it fails**
 
 Run: `.venv/bin/python -m pytest tests/test_settings.py -v`
-Expected: FAIL with missing `wiim_art.settings` module.
+Expected: FAIL with missing `wiim_now_playing.settings` module.
 
 - [x] **Step 3: Implement `EnvSettingsStore`**
 
-In `src/wiim_art/settings.py`, define the known key order matching `.env.example`. Implement atomic write via temp file in the same directory plus `os.replace`. Secret blank values mean “keep existing”. Preserve non-known lines verbatim except update known keys when present.
+In `src/wiim_now_playing/settings.py`, define the known key order matching `.env.example`. Implement atomic write via temp file in the same directory plus `os.replace`. Secret blank values mean “keep existing”. Preserve non-known lines verbatim except update known keys when present.
 
 - [x] **Step 4: Run test to verify it passes**
 
@@ -62,7 +62,7 @@ Expected: PASS.
 - [x] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/settings.py tests/test_settings.py
+git add src/wiim_now_playing/settings.py tests/test_settings.py
 git commit -m "feat: add env settings store"
 ```
 
@@ -71,7 +71,7 @@ git commit -m "feat: add env settings store"
 ### Task 2: Settings web page and API
 
 **Files:**
-- Modify: `src/wiim_art/web.py`
+- Modify: `src/wiim_now_playing/web.py`
 - Test: `tests/test_web.py`
 
 **Interfaces:**
@@ -94,7 +94,7 @@ Expected: FAIL because settings routes are missing.
 
 - [x] **Step 3: Implement settings routes**
 
-In `src/wiim_art/web.py`:
+In `src/wiim_now_playing/web.py`:
 - Add `settings_store` constructor argument.
 - Add `SETTINGS_HTML` using the same dark mobile CSS style as `INDEX_HTML`, with labeled fields for every known key, grouped WiiM/TidByt, Clock, Discogs/Vinyl; secret fields use `type="password"` and helper text “leave blank to keep current value”.
 - Add JS to load `/api/settings`, populate fields, submit JSON to `/api/settings`, and display validation/restart messages.
@@ -109,7 +109,7 @@ Expected: PASS.
 - [x] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/web.py tests/test_web.py
+git add src/wiim_now_playing/web.py tests/test_web.py
 git commit -m "feat: add web settings page and api"
 ```
 
@@ -118,7 +118,7 @@ git commit -m "feat: add web settings page and api"
 ### Task 3: Wire settings into service and apply clock immediately
 
 **Files:**
-- Modify: `src/wiim_art/service.py`
+- Modify: `src/wiim_now_playing/service.py`
 - Test: `tests/test_service.py`
 
 **Interfaces:**
@@ -139,7 +139,7 @@ Expected: FAIL because `set_clock_style` and wiring are missing.
 
 - [x] **Step 3: Implement bridge clock callback and service wiring**
 
-In `src/wiim_art/service.py`:
+In `src/wiim_now_playing/service.py`:
 - Add `set_clock_style(style: str) -> None` to `Bridge`.
 - Pass `settings_store=EnvSettingsStore(env_path)` and `on_clock_style=bridge.set_clock_style` into `VinylWebServer`.
 - Start web server whenever `VINYL_PORT` is set; when `DISCOGS_TOKEN` is missing, log a warning that Discogs search/play is disabled but settings remain available.
@@ -158,7 +158,7 @@ Expected: PASS.
 - [x] **Step 6: Commit**
 
 ```bash
-git add src/wiim_art/service.py tests/test_service.py
+git add src/wiim_now_playing/service.py tests/test_service.py
 git commit -m "feat: apply clock settings immediately"
 ```
 
@@ -167,7 +167,7 @@ git commit -m "feat: apply clock settings immediately"
 ### Task 4: Link settings from Now Spinning and update docs
 
 **Files:**
-- Modify: `src/wiim_art/web.py`
+- Modify: `src/wiim_now_playing/web.py`
 - Modify: `README.md`
 - Test: `tests/test_web.py`
 
@@ -189,7 +189,7 @@ Expected: FAIL because index has no settings link.
 Add a small “Settings” link/button in the Now Spinning page that preserves `?t=<token>`. In README, document:
 - Open `/?t=<token>` and tap **Settings**.
 - Clock style applies immediately.
-- Other changes require `sudo systemctl restart wiimart`.
+- Other changes require `sudo systemctl restart wiim-now-playing`.
 - Secrets show as blank and leave blank to keep current value.
 
 - [x] **Step 4: Run full suite**
@@ -200,6 +200,6 @@ Expected: PASS.
 - [x] **Step 5: Commit**
 
 ```bash
-git add src/wiim_art/web.py tests/test_web.py README.md
+git add src/wiim_now_playing/web.py tests/test_web.py README.md
 git commit -m "feat: link settings page and document usage"
 ```

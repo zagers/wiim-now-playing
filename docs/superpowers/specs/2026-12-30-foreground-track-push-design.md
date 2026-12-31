@@ -4,7 +4,7 @@
 When listen mode detects a new song (or WiiM/vinyl track changes), `Pushed x-byte frame` appears in the log but the TidByt screen lags before showing it. Make new-song frames appear immediately.
 
 ## Root cause
-`Bridge._push()` in `src/wiim_art/service.py` always calls `push_image(image, background=True)`. TidByt's API treats `background=True` as "update the installation in the rotation without interrupting"; the image becomes visible only on that installation's next rotation slot. With `background=False` (TidByt's default), the push is immediately shown and resets the rotation cycle.
+`Bridge._push()` in `src/wiim_now_playing/service.py` always calls `push_image(image, background=True)`. TidByt's API treats `background=True` as "update the installation in the rotation without interrupting"; the image becomes visible only on that installation's next rotation slot. With `background=False` (TidByt's default), the push is immediately shown and resets the rotation cycle.
 
 ## Goals
 - New detected / changed tracks appear on the TidByt immediately after the push succeeds.

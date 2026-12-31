@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from wiim_art.config import Config, load_dotenv
+from wiim_now_playing.config import Config, load_dotenv
 
 KEYS = (
     "WIIM_HOST",

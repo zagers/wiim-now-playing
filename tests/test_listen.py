@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from wiim_art import listen as listen_module
-from wiim_art.listen import (
+from wiim_now_playing import listen as listen_module
+from wiim_now_playing.listen import (
     ListenConfig,
     ListenError,
     ListenSession,
@@ -19,7 +19,7 @@ from wiim_art.listen import (
 
 
 def _track(title="A", artist="Artist", album="Album", track_id=None):
-    from wiim_art.wiim import Track
+    from wiim_now_playing.wiim import Track
 
     return Track(
         title=title,
@@ -117,7 +117,7 @@ def test_listen_session_logs_sanitized_warning_on_failure(caplog):
 
     session = ListenSession(ListenConfig(), recognizer=failing_recognizer)
     session.enable()
-    with caplog.at_level(logging.WARNING, logger="wiim_art"):
+    with caplog.at_level(logging.WARNING, logger="wiim_now_playing"):
         session.listen_once()
 
     session.disable()
@@ -173,13 +173,13 @@ class _FakeProc:
 
 
 def test_recognize_once_populates_album_metadata(monkeypatch, tmp_path):
-    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path))
 
     def fake_popen(args, **kwargs):
         Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_match = _FakeShazamMatch(
         title="River Man",
         artist="Nick Drake",
@@ -195,13 +195,13 @@ def test_recognize_once_populates_album_metadata(monkeypatch, tmp_path):
 
 
 def test_recognize_once_handles_whitespace_in_coverart_url(monkeypatch, tmp_path):
-    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path))
 
     def fake_popen(args, **kwargs):
         Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_match = _FakeShazamMatch(
         title="Song",
         artist="Artist",
@@ -216,7 +216,7 @@ def test_recognize_once_handles_whitespace_in_coverart_url(monkeypatch, tmp_path
 
 def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+        "wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
     calls = []
     paths = []
@@ -230,7 +230,7 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp
             return _FakeProc(args, 0)
         raise AssertionError(f"unexpected command: {args}")
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_shazam = _FakeShazam(match=_FakeShazamMatch("Gallows Pole", "Led Zeppelin", "https://is1-ssl.mzstatic.com/cover.jpg"))
 
     track = recognize_once(
@@ -252,7 +252,7 @@ def test_recognize_once_builds_detected_track_and_deletes_audio(monkeypatch, tmp
 
 def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+        "wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
     paths = []
 
@@ -265,7 +265,7 @@ def test_recognize_once_cleans_up_file_on_request_error(monkeypatch, tmp_path):
         raise AssertionError(f"unexpected command: {args}")
 
     fake_shazam = _FakeShazam(exc=RuntimeError("network error"))
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
 
     with pytest.raises(ListenError, match="network error|RuntimeError"):
         recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
@@ -291,17 +291,17 @@ def _sample_wav_bytes() -> bytes:
 
 
 def test_recognize_once_logs_capture_levels_and_match(monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path))
     wav_bytes = _sample_wav_bytes()
 
     def fake_popen(args, **kwargs):
         Path(args[-1]).write_bytes(wav_bytes)
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_shazam = _FakeShazam(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
 
-    with caplog.at_level("INFO", logger="wiim_art"):
+    with caplog.at_level("INFO", logger="wiim_now_playing"):
         track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam)
 
     assert track is not None and track.title == "Heartbreaker"
@@ -314,16 +314,16 @@ def test_recognize_once_logs_capture_levels_and_match(monkeypatch, tmp_path, cap
 def test_recognize_once_logs_no_match(monkeypatch, tmp_path, caplog):
     from shazamlite import NoMatch
 
-    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path))
 
     def fake_popen(args, **kwargs):
         Path(args[-1]).write_bytes(_sample_wav_bytes())
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_shazam = _FakeShazam(exc=NoMatch("no match"))
 
-    with caplog.at_level("INFO", logger="wiim_art"):
+    with caplog.at_level("INFO", logger="wiim_now_playing"):
         assert recognize_once(ListenConfig(), client=fake_shazam) is None
 
     assert any("Listen: no match in" in r.message for r in caplog.records)
@@ -331,7 +331,7 @@ def test_recognize_once_logs_no_match(monkeypatch, tmp_path, caplog):
 
 def test_listen_session_logs_arm_and_disarm(caplog):
     session = ListenSession(ListenConfig(), recognizer=lambda config: None)
-    with caplog.at_level("INFO", logger="wiim_art"):
+    with caplog.at_level("INFO", logger="wiim_now_playing"):
         assert session.enable() is True
         assert session.disable() is True
 
@@ -396,13 +396,13 @@ def test_shazamlite_high_frequency_band_is_restored():
 
 
 def test_recognize_once_uses_app_style_twelve_second_signature(monkeypatch, tmp_path):
-    monkeypatch.setattr("wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr("wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path))
 
     def fake_popen(args, **kwargs):
         Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
 
     created = []
 
@@ -411,7 +411,7 @@ def test_recognize_once_uses_app_style_twelve_second_signature(monkeypatch, tmp_
             super().__init__(match=_FakeShazamMatch("Heartbreaker", "Led Zeppelin"))
             created.append(kwargs)
 
-    monkeypatch.setattr("wiim_art.listen.Shazam", _CapturingShazam)
+    monkeypatch.setattr("wiim_now_playing.listen.Shazam", _CapturingShazam)
 
     track = recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
     assert track is not None
@@ -423,13 +423,13 @@ def test_recognize_once_uses_app_style_twelve_second_signature(monkeypatch, tmp_
 
 def test_recognize_once_reports_subprocess_exit_code(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+        "wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
 
     def fake_popen(args, **kwargs):
         return _FakeProc(args, 1)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     with pytest.raises(ListenError, match="exit code 1"):
         recognize_once(ListenConfig(device="plughw:1,0", seconds=8))
 
@@ -442,7 +442,7 @@ def test_recognize_once_returns_none_for_no_match(monkeypatch):
             Path(args[-1]).write_bytes(b"RIFF")
         return _FakeProc(args, 0)
 
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
     fake_shazam = _FakeShazam(exc=NoMatch("no match"))
     assert recognize_once(ListenConfig(device="plughw:1,0", seconds=8), client=fake_shazam) is None
 
@@ -450,7 +450,7 @@ def test_recognize_once_returns_none_for_no_match(monkeypatch):
 
 def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "wiim_art.listen.tempfile.gettempdir", lambda: str(tmp_path)
+        "wiim_now_playing.listen.tempfile.gettempdir", lambda: str(tmp_path)
     )
     paths = []
 
@@ -463,7 +463,7 @@ def test_recognize_once_aborts_upload_when_stopped(monkeypatch, tmp_path):
         raise AssertionError(f"unexpected command: {args}")
 
     fake_shazam = _FakeShazam(match=_FakeShazamMatch())
-    monkeypatch.setattr("wiim_art.listen.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("wiim_now_playing.listen.subprocess.Popen", fake_popen)
 
     track = recognize_once(
         ListenConfig(device="plughw:1,0", seconds=8),

@@ -1,4 +1,4 @@
-from wiim_art.discogs import DiscogsClient, release_to_track
+from wiim_now_playing.discogs import DiscogsClient, release_to_track
 
 
 def test_release_to_track_maps_artist_title_cover():
@@ -67,7 +67,7 @@ def test_get_release_fetches_and_maps(monkeypatch):
         calls["timeout"] = timeout
         return Resp()
 
-    monkeypatch.setattr("wiim_art.discogs.requests.get", fake_get)
+    monkeypatch.setattr("wiim_now_playing.discogs.requests.get", fake_get)
     c = DiscogsClient(token="tok", username="myuser")
     track = c.get_release(1)
 
@@ -76,7 +76,7 @@ def test_get_release_fetches_and_maps(monkeypatch):
     assert calls["params"] is None
     headers = {k.lower(): v for k, v in (calls["headers"] or {}).items()}
     assert "user-agent" in headers
-    assert "wiimart" in headers["user-agent"]
+    assert "wiim-now-playing" in headers["user-agent"]
     assert "authorization" in headers
     assert "tok" in headers["authorization"]
 
@@ -111,7 +111,7 @@ def test_search_collection_maps_results(monkeypatch):
         calls["params"] = params
         return Resp()
 
-    monkeypatch.setattr("wiim_art.discogs.requests.get", fake_get)
+    monkeypatch.setattr("wiim_now_playing.discogs.requests.get", fake_get)
     c = DiscogsClient(token="tok", username="myuser")
     results = c.search_collection("never", username="myuser", per_page=10)
 
@@ -158,7 +158,7 @@ def test_search_collection_paginates(monkeypatch):
         page = (params or {}).get("page", 1)
         return Resp(pages[page])
 
-    monkeypatch.setattr("wiim_art.discogs.requests.get", fake_get)
+    monkeypatch.setattr("wiim_now_playing.discogs.requests.get", fake_get)
     c = DiscogsClient(token="tok", username="myuser")
     results = c.search_collection("never", per_page=1)
 
